@@ -14,8 +14,8 @@ Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehic
 - YAMNet inference on CPU via ONNX Runtime — no TensorFlow, no ffmpeg, and no runtime internet access after setup.
 - Per-frame class scores grouped into four conservation signal categories, merged into time-ranged events, with configurable event and alert thresholds.
 - Risk summary (`none` / `low` / `medium` / `high` / `critical`), peak-confidence gauge, waveform + event timeline, playable audio, event list, and alert cards.
-- Alert feed with **Open / All** filters and acknowledge / reopen actions.
-- SQLite history of analyses, events, alerts, and settings-free local storage; reopen any recent recording from the activity table.
+- Alert feed with **Open / All** filters and an **Acknowledge** action (the API also supports setting an alert back to unacknowledged).
+- SQLite history of analyses, events, alerts, and waveforms; reopen any recent recording from the activity table.
 - Offline CLI for batch screening and JSON export.
 - Offline unit, API, and real-model integration tests.
 
@@ -70,7 +70,7 @@ The script checks pinned SHA-256 hashes (see `app/config.py`), retries transient
 1. Optionally enter a **site or patrol sector** (for example, `Demo - Logging road`).
 2. Drop an audio recording onto the drop zone, use **Choose file**, or click one of the sample recording chips (**Gunshot**, **Chainsaw**, **Vehicle**, **Forest ambience**).
 3. Click **Analyze recording**. The result panel shows the risk summary, audio player, waveform with highlighted event windows, detected events, and raised alerts.
-4. In the **Alert feed**, acknowledge alerts once reviewed. Switch between **Open** and **All** to see acknowledged alerts and reopen them if needed. The stat cards and **Recent recordings** table refresh after each analysis or alert change.
+4. In the **Alert feed**, click **Acknowledge** once an alert has been reviewed. Switch between **Open** and **All** to see open versus acknowledged alerts. The stat cards and **Recent recordings** table refresh after each analysis or alert change. Reopening an alert (`{"status":"unacknowledged"}`) is currently available through the API, not the dashboard.
 5. Click a file name in **Recent recordings** to reopen a saved analysis, including its events, alerts, waveform, and audio.
 
 Recordings and the SQLite database stay on this machine under `data/` by default. There is no cloud upload and no external alert delivery.
