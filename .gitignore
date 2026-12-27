@@ -1,0 +1,22 @@
+# Local environment and caches
+.venv/
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Downloaded model files (fetch with scripts/download_model.py)
+models/*.onnx
+models/*.csv
+models/*.part
+
+# Runtime state: SQLite database and uploaded recordings
+data/
+
+# Local tooling / OS files
+*.log
+*.part
+.DS_Store
+Thumbs.db

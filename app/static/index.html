@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acoustic Sentinel — Deforestation &amp; Poaching Detector</title>
+  <meta name="description" content="Local acoustic screening for chainsaws, gunshots, vehicles, and human activity in forest recordings.">
+  <meta name="theme-color" content="#0b1310">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%230e1b15'/%3E%3Cpath d='M9 25h5l3-9 5 17 4-13 3 7h10' fill='none' stroke='%23b7e07a' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="ambient" aria-hidden="true">
+    <span class="ambient-orb ambient-orb-one"></span>
+    <span class="ambient-orb ambient-orb-two"></span>
+    <span class="ambient-grid"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="Acoustic Sentinel home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="38" height="38" fill="none">
+            <rect width="48" height="48" rx="13" fill="currentColor" opacity=".13"/>
+            <path d="M8.5 25h5.2l3.2-9.5 5 17.5 4.3-13.5 3.1 7.5h10.2" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Acoustic Sentinel</span>
+          <span class="brand-sub">Deforestation &amp; poaching detector</span>
+        </span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#analyze">Analyze</a>
+        <a href="#alerts">Alerts</a>
+        <a href="#activity">Activity</a>
+        <a href="#how">How it works</a>
+      </nav>
+      <div class="engine-status" id="engineStatus" role="status" aria-live="polite" title="Detector engine status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="engineStatusText">Connecting…</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span>Forest acoustic intelligence</p>
+        <h1 id="hero-title">Listen for the forest's <em>warning signs.</em></h1>
+        <p class="hero-lede">
+          Upload a field recording and screen it for chainsaws, gunshots, vehicles, and human
+          activity in seconds. It runs locally on this machine, turning sound into alerts your
+          team can verify.
+        </p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#analyze">
+            Analyze a recording
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="button button-ghost" href="#how">See how it works</a>
+        </div>
+        <ul class="hero-facts" aria-label="Highlights">
+          <li><span class="fact-dot fact-dot-green" aria-hidden="true"></span>Runs offline after setup</li>
+          <li><span class="fact-dot fact-dot-amber" aria-hidden="true"></span>4 threat-signal groups</li>
+          <li><span class="fact-dot fact-dot-red" aria-hidden="true"></span>Alerts require human review</li>
+        </ul>
+      </div>
+
+      <aside class="hero-visual" aria-label="Detector at a glance">
+        <div class="listening-card">
+          <div class="listening-top">
+            <span class="mono-label">Listening post</span>
+            <span class="live-pill"><span class="live-dot" aria-hidden="true"></span>Model ready</span>
+          </div>
+          <div class="hero-bars" id="heroBars" aria-hidden="true"></div>
+          <div class="listening-caption">
+            <span class="listening-pulse" aria-hidden="true"></span>
+            <span>Continuous forest soundscape</span>
+            <span class="mono-label">16 kHz</span>
+          </div>
+          <dl class="listening-stats">
+            <div>
+              <dt>Acoustic model</dt>
+              <dd>YAMNet</dd>
+            </div>
+            <div>
+              <dt>AudioSet classes</dt>
+              <dd>521</dd>
+            </div>
+            <div>
+              <dt>Analysis hop</dt>
+              <dd>0.48 s</dd>
+            </div>
+          </dl>
+        </div>
+        <div class="floating-note floating-note-high" aria-hidden="true">
+          <span class="note-icon note-icon-high">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M10 3.2 2.8 16h14.4L10 3.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v3.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="13.8" r=".9" fill="currentColor"/></svg>
+          </span>
+          <span><small>Chainsaw-like pattern</small><strong>High-priority alert</strong></span>
+        </div>
+        <div class="floating-note floating-note-critical" aria-hidden="true">
+          <span class="note-icon note-icon-critical">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/><path d="M10 3v3M10 14v3M3 10h3M14 10h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </span>
+          <span><small>Blast-like impulse</small><strong>Critical alert</strong></span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="stats-grid" aria-label="Detection summary">
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">Recordings analyzed</span><span class="stat-icon stat-icon-green" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M4 10h2.2l1.6-4.5 2.7 9 1.8-6.2 1.3 2.7H16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+        <strong class="stat-value" id="statAnalyses">0</strong>
+        <span class="stat-note">Total screened on this device</span>
+      </article>
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">Open alerts</span><span class="stat-icon stat-icon-amber" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 3.2 2.8 16h14.4L10 3.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="13.8" r=".9" fill="currentColor"/></svg></span></div>
+        <strong class="stat-value" id="statOpenAlerts">0</strong>
+        <span class="stat-note">Awaiting a ranger's review</span>
+      </article>
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">Detected events</span><span class="stat-icon stat-icon-blue" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/><path d="M10 3v3M10 14v3M3 10h3M14 10h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
+        <strong class="stat-value" id="statEvents">0</strong>
+        <span class="stat-note">Across all four signal groups</span>
+      </article>
+      <article class="stat-card">
+        <div class="stat-top"><span class="stat-label">Critical alerts</span><span class="stat-icon stat-icon-red" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 2.8 16.5 5v4.4c0 3.8-2.6 6.4-6.5 7.8-3.9-1.4-6.5-4-6.5-7.8V5L10 2.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 6.8v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="13" r=".9" fill="currentColor"/></svg></span></div>
+        <strong class="stat-value" id="statCriticalAlerts">0</strong>
+        <span class="stat-note">Gunshot or blast-like signatures</span>
+      </article>
+    </section>
+
+    <div class="workspace-grid">
+      <section class="panel analyze-panel" id="analyze" aria-labelledby="analyze-title">
+        <header class="panel-head">
+          <div>
+            <p class="eyebrow">01 — Analyze</p>
+            <h2 id="analyze-title">Screen a recording</h2>
+          </div>
+          <span class="panel-chip" id="formatChip">WAV · FLAC · OGG · MP3</span>
+        </header>
+
+        <form id="analyzeForm" novalidate>
+          <div class="field">
+            <label for="siteInput">Site or patrol sector <span class="label-optional">optional</span></label>
+            <input id="siteInput" name="site" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Tambopata — Trail 3">
+          </div>
+
+          <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-controls="fileInput" aria-label="Choose or drop an audio file">
+            <input id="fileInput" type="file" accept=".wav,.flac,.ogg,.mp3,.aiff,.aif,audio/wav,audio/flac,audio/ogg,audio/mpeg,audio/aiff" hidden>
+            <span class="dropzone-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="32" height="32" fill="none">
+                <path d="M16 21V7m0 0-5 5m5-5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M6 20v3.5A2.5 2.5 0 0 0 8.5 26h15a2.5 2.5 0 0 0 2.5-2.5V20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <p class="dropzone-title">Drop an audio recording here</p>
+            <p class="dropzone-hint" id="uploadHint">or choose a file — up to 50 MB and 5 minutes</p>
+            <span class="button button-secondary button-small">Choose file</span>
+          </div>
+
+          <div class="selected-file" id="selectedFile" hidden>
+            <span class="selected-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M9 18V6l10-2v12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" stroke="currentColor" stroke-width="1.7"/><circle cx="16.5" cy="16" r="2.5" stroke="currentColor" stroke-width="1.7"/></svg>
+            </span>
+            <span class="selected-copy">
+              <strong id="selectedName">recording.wav</strong>
+              <span id="selectedMeta">0.0 MB</span>
+            </span>
+            <button type="button" class="icon-button" id="removeFileBtn" aria-label="Remove selected file" title="Remove selected file">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="m5.5 5.5 9 9m0-9-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+
+          <div class="demo-row">
+            <span class="demo-label">No recording handy? Try a sample recording:</span>
+            <div id="demoButtons" class="chip-row" aria-live="polite"></div>
+          </div>
+
+          <div id="analysisError" class="form-message form-message-error" role="alert" hidden></div>
+          <div id="analysisProgress" class="analyze-progress" role="status" aria-live="polite" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Running YAMNet across the recording…</span>
+          </div>
+
+          <div class="analyze-footer">
+            <p class="privacy-note">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><rect x="4.5" y="8.5" width="11" height="8" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 8.5V6.8a3 3 0 0 1 6 0v1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              Recordings stay on this machine.
+            </p>
+            <button type="submit" class="button button-primary" id="analyzeBtn" disabled>
+              <span class="spinner spinner-button" id="analyzeSpinner" aria-hidden="true" hidden></span>
+              <span id="analyzeBtnLabel">Analyze recording</span>
+            </button>
+          </div>
+        </form>
+
+        <div id="result" class="result" aria-live="polite" hidden></div>
+      </section>
+
+      <aside class="panel alerts-panel" id="alerts" aria-labelledby="alerts-title">
+        <header class="panel-head">
+          <div>
+            <p class="eyebrow">02 — Alerts</p>
+            <h2 id="alerts-title">Alert feed</h2>
+          </div>
+          <div class="segmented" role="group" aria-label="Filter alerts">
+            <button type="button" class="segment is-active" data-filter="unacknowledged" aria-pressed="true">Open</button>
+            <button type="button" class="segment" data-filter="all" aria-pressed="false">All</button>
+          </div>
+        </header>
+        <div id="alertsList" class="alerts-list"></div>
+      </aside>
+    </div>
+
+    <section class="panel activity-panel" id="activity" aria-labelledby="activity-title">
+      <header class="panel-head">
+        <div>
+          <p class="eyebrow">03 — Activity</p>
+          <h2 id="activity-title">Recent recordings</h2>
+        </div>
+        <span class="panel-chip panel-chip-quiet">Newest first</span>
+      </header>
+      <div class="table-wrap">
+        <table class="activity-table">
+          <thead>
+            <tr>
+              <th scope="col">Recording</th>
+              <th scope="col">Site</th>
+              <th scope="col">Analyzed</th>
+              <th scope="col">Risk level</th>
+              <th scope="col">Alerts</th>
+              <th scope="col"><span class="sr-only">Open details</span></th>
+            </tr>
+          </thead>
+          <tbody id="recentBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel explainer" id="how" aria-labelledby="how-title">
+      <header class="panel-head">
+        <div>
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-title">From soundscape to a reviewable alert</h2>
+        </div>
+        <span class="panel-chip panel-chip-quiet">Prototype · human-in-the-loop</span>
+      </header>
+      <div class="explainer-grid">
+        <article class="explain-step">
+          <span class="step-number">01</span>
+          <h3>Listen</h3>
+          <p>Each recording is converted to 16 kHz mono audio and passed through YAMNet, a pretrained AudioSet classifier. It scores 0.96-second windows every 0.48 seconds across 521 sound classes.</p>
+        </article>
+        <article class="explain-step">
+          <span class="step-number">02</span>
+          <h3>Group &amp; threshold</h3>
+          <p>Related YAMNet classes are grouped into four conservation signals. Sustained frame scores become events. Starting alert thresholds: blast-like <strong>≥ 45%</strong>, chainsaw <strong>≥ 28%</strong>, vehicle <strong>≥ 55%</strong>. Human voices are context only.</p>
+        </article>
+        <article class="explain-step">
+          <span class="step-number">03</span>
+          <h3>Verify, don't assume</h3>
+          <p>Every alert is a prompt for review, not proof of illegal activity. YAMNet is general-purpose and not field-calibrated. Test against local recordings, tune thresholds, and confirm detections before acting.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>Acoustic Sentinel</strong>
+        <span>Deforestation &amp; poaching acoustic detector · Local MVP</span>
+      </div>
+      <p class="footer-note">Decision support only. Confirm alerts with trained rangers. Demo audio is used for prototype evaluation; see the project README for attribution.</p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
