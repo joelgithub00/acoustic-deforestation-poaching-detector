@@ -6,6 +6,8 @@ Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehic
 
 > **Decision support only — not evidence.** YAMNet is a general AudioSet classifier, not a field-validated poaching or logging detector. Thresholds are starting heuristics. Always verify detections with trained people before acting. See [Limitations and safety](#limitations-and-safety).
 
+![Acoustic Sentinel — local-first forest acoustic intelligence](docs/screenshots/cover.png)
+
 ## What works in this MVP
 
 - Local FastAPI server and a dependency-free browser dashboard (`app/static/`), designed for laptop/desktop use and usable down to phone widths.
@@ -18,6 +20,14 @@ Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehic
 - SQLite history of analyses, events, alerts, and waveforms; reopen any recent recording from the activity table.
 - Offline CLI for batch screening and JSON export.
 - Offline unit, API, and real-model integration tests.
+
+## Screenshots
+
+![Acoustic Sentinel dashboard overview](docs/screenshots/dashboard.png)
+
+| Chainsaw demo — timeline, events, and alert feed | Gunshot demo — critical alert |
+| --- | --- |
+| ![Chainsaw analysis with waveform timeline and alert feed](docs/screenshots/chainsaw-analysis.png) | ![Gunshot analysis raising a critical alert](docs/screenshots/critical-alert.png) |
 
 ## Quick start (Windows PowerShell)
 
