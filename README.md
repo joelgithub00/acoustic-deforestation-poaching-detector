@@ -29,6 +29,12 @@ Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehic
 | --- | --- |
 | ![Chainsaw analysis with waveform timeline and alert feed](docs/screenshots/chainsaw-analysis.png) | ![Gunshot analysis raising a critical alert](docs/screenshots/critical-alert.png) |
 
+## Demo video
+
+[![Watch the 30-second Acoustic Sentinel demo](docs/demo/poster.jpg)](docs/demo/acoustic-sentinel-demo.mp4)
+
+A 30-second walkthrough using the bundled demo clips on a local CPU: run the gunshot demo to a critical alert, acknowledge it after review, then run the chainsaw demo to a high-priority timeline and alert feed. The clip is captioned and silent.
+
 ## Quick start (Windows PowerShell)
 
 Prerequisites: **Python 3.12+** (developed and tested on Python 3.13) and internet access for the one-time dependency/model download. Python 3.14 was not used for testing.
