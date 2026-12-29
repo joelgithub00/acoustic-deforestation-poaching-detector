@@ -22,6 +22,23 @@ fi
 RUN_USER="$(id -un)"
 RUN_GROUP="$(id -gn)"
 
+# The AI Camera stack is distributed as Raspberry Pi OS apt packages. OpenCV is
+# needed by Picamera2's IMX500 post-processing modules; the app venv loads the
+# system packages for Picamera2/libcamera while keeping its own Python deps.
+if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
+  MISSING_AI_PACKAGES=()
+  for pkg in imx500-all python3-opencv; do
+    if ! dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+      MISSING_AI_PACKAGES+=("$pkg")
+    fi
+  done
+  if (( ${#MISSING_AI_PACKAGES[@]} > 0 )); then
+    echo "Installing Raspberry Pi AI Camera packages: ${MISSING_AI_PACKAGES[*]} ..."
+    sudo apt-get update
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${MISSING_AI_PACKAGES[@]}"
+  fi
+fi
+
 cd "$PROJECT_DIR"
 if [[ ! -x .venv/bin/python ]]; then
   echo "Creating virtual environment in .venv ..."
@@ -54,6 +71,7 @@ Wants=network-online.target
 Type=simple
 User=${RUN_USER}
 Group=${RUN_GROUP}
+SupplementaryGroups=video
 WorkingDirectory=${PROJECT_DIR}
 Environment=ACOUSTIC_INFERENCE_THREADS=${THREADS}
 Environment=PYTHONUNBUFFERED=1
@@ -86,3 +104,4 @@ else
 fi
 echo "Logs: journalctl -u ${SERVICE_NAME}.service -f"
 echo "Data stays on this Pi in ${PROJECT_DIR}/data/"
+echo "AI Camera: connect the Sony IMX500 camera before booting; check with 'rpicam-hello --list-cameras'."

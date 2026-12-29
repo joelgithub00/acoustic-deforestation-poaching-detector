@@ -36,6 +36,10 @@
     demoLoading: false,
     alertFilter: 'unacknowledged',
     currentAnalysis: null,
+    visionStatus: null,
+    visionObservations: [],
+    currentObservation: null,
+    visionBusy: false,
     toastTimer: null,
   };
 
@@ -430,6 +434,353 @@
     });
   }
 
+  // -------------------------------------------------------------------- vision
+  function showVisionError(message) {
+    const box = $('#visionError');
+    if (!box) return;
+    if (!message) {
+      box.hidden = true;
+      box.textContent = '';
+      return;
+    }
+    box.textContent = message;
+    box.hidden = false;
+  }
+
+  function syncVisionControls() {
+    const available = Boolean(state.visionStatus && state.visionStatus.available);
+    const button = $('#visionCaptureBtn');
+    const spinner = $('#visionSpinner');
+    const label = $('#visionCaptureLabel');
+    const form = $('#visionForm');
+    if (button) {
+      button.disabled = state.visionBusy || !available;
+      button.setAttribute('aria-busy', state.visionBusy ? 'true' : 'false');
+    }
+    if (spinner) spinner.hidden = !state.visionBusy;
+    if (label) label.textContent = state.visionBusy ? 'Scanning on IMX500…' : 'Scan camera';
+    if (form) form.classList.toggle('is-busy', state.visionBusy);
+  }
+
+  function renderVisionStatus(status) {
+    state.visionStatus = status;
+    const available = Boolean(status && status.available);
+    const pill = $('#visionStatusPill');
+    const pillText = $('#visionStatusText');
+    const dot = $('#visionStatusDot');
+    const title = $('#visionStatusTitle');
+    const detail = $('#visionStatusDetail');
+    const hint = $('#visionHint');
+    if (pill) {
+      pill.classList.toggle('is-ready', available);
+      pill.classList.toggle('is-offline', !available);
+    }
+    if (pillText) pillText.textContent = available ? 'IMX500 ready' : status ? 'Camera not connected' : 'Camera offline';
+    if (dot) dot.classList.toggle('is-ready', available);
+    if (title) {
+      title.textContent = available
+        ? status.camera_model || 'Sony IMX500 AI Camera'
+        : status
+          ? 'AI Camera unavailable'
+          : 'AI Camera status unavailable';
+    }
+    if (detail) {
+      if (available) {
+        detail.textContent = 'Camera detected. Capture a snapshot to run COCO object detection in the IMX500 on-camera neural accelerator.';
+      } else if (status) {
+        detail.textContent = status.error || 'No Sony IMX500 AI Camera detected on this Raspberry Pi.';
+      } else {
+        detail.textContent = 'Cannot reach the local API to check the AI Camera.';
+      }
+    }
+    if (hint) {
+      const hintText = status && status.hint ? status.hint : '';
+      hint.hidden = !hintText;
+      hint.textContent = hintText;
+    }
+    const setFact = (selector, value) => {
+      const node = $(selector);
+      if (node) node.textContent = value || '—';
+    };
+    setFact('#visionFactModel', status && status.model_label ? status.model_label : 'SSD MobileNetV2');
+    setFact(
+      '#visionFactNetwork',
+      status && status.network_name ? status.network_name.replace(/^imx500_network_/, '') : '—'
+    );
+    setFact('#visionFactBackend', status && status.backend ? status.backend : 'Sony IMX500 NPU');
+    setFact('#visionFactClasses', status && status.labels_count ? `${status.labels_count} labels` : 'COCO');
+    const caption = $('#visionCaption');
+    if (caption) caption.textContent = available ? 'IMX500 · on-camera inference' : 'IMX500 · camera not detected';
+    const placeholderTitle = $('#visionPlaceholderTitle');
+    const placeholderText = $('#visionPlaceholderText');
+    if (!state.currentObservation && placeholderTitle && placeholderText) {
+      if (available) {
+        placeholderTitle.textContent = 'Ready to scan';
+        placeholderText.textContent = 'Capture a snapshot to run object detection on the IMX500 NPU.';
+      } else if (status) {
+        placeholderTitle.textContent = 'Camera not connected';
+        placeholderText.textContent = 'Connect the Sony IMX500 AI Camera to a CSI port, power-cycle the Pi, then restart the service.';
+      } else {
+        placeholderTitle.textContent = 'Camera status unavailable';
+        placeholderText.textContent = 'The dashboard cannot reach the local API to check the AI Camera.';
+      }
+    }
+    syncVisionControls();
+  }
+
+  function renderVisionDetections(observation) {
+    const wrap = $('#visionDetections');
+    const count = $('#visionDetectionCount');
+    if (!wrap) return;
+    wrap.replaceChildren();
+    const items = Array.isArray(observation.detections) ? observation.detections : [];
+    if (count) count.textContent = String(items.length);
+    if (!items.length) {
+      wrap.append(
+        emptyState({
+          iconName: 'check',
+          title: 'No objects detected',
+          text: 'The IMX500 model did not find any COCO objects above the confidence threshold.',
+          compact: true,
+        })
+      );
+      return;
+    }
+    items.forEach((detection) => {
+      const percent = Math.round(Math.max(0, Math.min(1, Number(detection.confidence) || 0)) * 100);
+      wrap.append(
+        el('article', { class: `vision-detection sev-${detection.severity || 'low'}` }, [
+          el('div', { class: 'vision-detection-top' }, [
+            el('span', { class: 'vision-detection-label', text: detection.label }),
+            el('span', { class: 'vision-conf', text: `${percent}%` }),
+          ]),
+          el('div', { class: 'vision-detection-meta' }, [
+            el('span', { text: detection.category_label || detection.category || 'Object' }),
+            el('span', {
+              class: `vision-flag${detection.alert ? ' is-alert' : ''}`,
+              text: detection.alert ? 'Visual alert' : 'Context only',
+            }),
+          ]),
+        ])
+      );
+    });
+  }
+
+  function updateVisionHistorySelection() {
+    $$('.vision-history-item').forEach((item) => {
+      item.classList.toggle(
+        'is-active',
+        Boolean(state.currentObservation && item.dataset.observationId === state.currentObservation.id)
+      );
+    });
+  }
+
+  function renderVisionHistory(observations) {
+    const wrap = $('#visionHistoryWrap');
+    const list = $('#visionHistory');
+    if (!wrap || !list) return;
+    list.replaceChildren();
+    if (!observations || !observations.length) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    observations.forEach((observation) => {
+      const percent = Math.round(Math.max(0, Math.min(1, Number(observation.risk_score) || 0)) * 100);
+      const count = Number(observation.detection_count) || 0;
+      list.append(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: `vision-history-item${
+              state.currentObservation && state.currentObservation.id === observation.id ? ' is-active' : ''
+            }`,
+            dataset: { observationId: observation.id },
+            title: `Open camera capture from ${formatDateTime(observation.created_at)}`,
+            onclick: () => openVisionObservation(observation.id, { scroll: false }),
+          },
+          [
+            el('img', { src: observation.image_url, alt: '', loading: 'lazy' }),
+            el('span', { class: 'vision-history-copy' }, [
+              el('strong', { text: observation.risk_label || RISK_SHORT[observation.risk_level] || 'Camera capture' }),
+              el('small', {
+                text: `${formatRelative(observation.created_at)} · ${count} object${count === 1 ? '' : 's'} · ${percent}%`,
+              }),
+            ]),
+          ]
+        )
+      );
+    });
+  }
+
+  function renderVisionObservation(observation) {
+    const image = $('#visionImage');
+    const overlay = $('#visionOverlay');
+    const placeholder = $('#visionPlaceholder');
+    const summary = $('#visionSummary');
+    const detections = $('#visionDetections');
+    const count = $('#visionDetectionCount');
+    const captionMeta = $('#visionCaptionMeta');
+    if (!image || !overlay) return;
+    if (!observation) {
+      image.hidden = true;
+      image.removeAttribute('src');
+      delete image.dataset.obsId;
+      overlay.replaceChildren();
+      if (placeholder) placeholder.hidden = false;
+      if (summary) {
+        summary.hidden = true;
+        summary.replaceChildren();
+        summary.className = 'vision-summary';
+      }
+      if (detections) {
+        detections.replaceChildren(
+          emptyState({
+            iconName: 'info',
+            info: true,
+            title: 'No capture yet',
+            text: 'Scan the camera to detect people, vehicles, animals, and other objects.',
+            compact: true,
+          })
+        );
+      }
+      if (count) count.textContent = '0';
+      if (captionMeta) captionMeta.textContent = 'On-demand snapshot';
+      return;
+    }
+
+    if (placeholder) placeholder.hidden = true;
+    image.hidden = false;
+    const source = observation.image_url || `/api/vision/observations/${encodeURIComponent(observation.id)}/image`;
+    if (image.dataset.obsId !== observation.id) {
+      image.dataset.obsId = observation.id;
+      image.src = source;
+    }
+    image.alt = `AI camera snapshot${observation.site ? ` at ${observation.site}` : ''} from ${formatDateTime(observation.created_at)}`;
+
+    overlay.replaceChildren();
+    const boxes = Array.isArray(observation.detections) ? observation.detections : [];
+    boxes.forEach((detection) => {
+      const bbox = detection.bbox || {};
+      const left = Math.max(0, Math.min(1, Number(bbox.x) || 0));
+      const top = Math.max(0, Math.min(1, Number(bbox.y) || 0));
+      const width = Math.max(0.01, Math.min(1 - left, Number(bbox.w) || 0));
+      const height = Math.max(0.01, Math.min(1 - top, Number(bbox.h) || 0));
+      const percent = Math.round(Math.max(0, Math.min(1, Number(detection.confidence) || 0)) * 100);
+      overlay.append(
+        el(
+          'div',
+          {
+            class: `vision-box sev-${detection.severity || 'low'}${detection.alert ? ' is-alert' : ''}`,
+            style: {
+              left: `${left * 100}%`,
+              top: `${top * 100}%`,
+              width: `${width * 100}%`,
+              height: `${height * 100}%`,
+            },
+          },
+          [el('span', { class: 'vision-box-label', text: `${detection.label} ${percent}%` })]
+        )
+      );
+    });
+
+    const riskLevel = observation.risk_level || 'none';
+    if (summary) {
+      summary.hidden = false;
+      summary.className = `vision-summary risk-${riskLevel}`;
+      summary.replaceChildren(
+        el('div', { class: 'vision-summary-copy' }, [
+          el('span', {
+            class: 'vision-summary-kicker',
+            text: `Camera scan · ${observation.camera_model || 'Sony IMX500 AI Camera'}`,
+          }),
+          el('strong', { text: observation.risk_label || RISK_SHORT[riskLevel] || 'Camera scan complete' }),
+          el('p', { text: observation.risk_summary || '' }),
+        ]),
+        el('span', {
+          class: `risk-pill risk-${riskLevel}`,
+          text: RISK_SHORT[riskLevel] || riskLevel,
+        })
+      );
+    }
+    if (captionMeta) {
+      captionMeta.textContent = `${formatDateTime(observation.created_at)} · ${
+        observation.site || 'Unassigned site'
+      } · ${observation.width}×${observation.height}`;
+    }
+    renderVisionDetections(observation);
+    updateVisionHistorySelection();
+  }
+
+  async function refreshVisionObservations() {
+    const observations = await api('/api/vision/observations?limit=8');
+    const list = Array.isArray(observations) ? observations : [];
+    state.visionObservations = list;
+    renderVisionHistory(list);
+    if (!state.currentObservation) {
+      if (list.length) {
+        state.currentObservation = list[0];
+        renderVisionObservation(list[0]);
+      } else {
+        renderVisionObservation(null);
+      }
+    } else {
+      updateVisionHistorySelection();
+    }
+  }
+
+  async function openVisionObservation(observationId, { scroll = false } = {}) {
+    const local = state.visionObservations.find((item) => item.id === observationId);
+    try {
+      const observation = local || (await api(`/api/vision/observations/${encodeURIComponent(observationId)}`));
+      state.currentObservation = observation;
+      renderVisionObservation(observation);
+      if (scroll) {
+        const panel = $('#camera');
+        if (panel) panel.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      }
+    } catch (error) {
+      showToast(error.message || 'Could not load that camera snapshot.');
+    }
+  }
+
+  async function captureVision(rawSite) {
+    if (state.visionBusy) return;
+    showVisionError(null);
+    state.visionBusy = true;
+    syncVisionControls();
+    try {
+      const form = new FormData();
+      form.append('site', (rawSite || '').trim().slice(0, 80));
+      const observation = await api('/api/vision/capture', { method: 'POST', body: form });
+      state.currentObservation = observation;
+      renderVisionObservation(observation);
+      showToast(`AI camera scan complete: ${observation.risk_label}.`);
+      await refreshDashboard().catch(() => {
+        showToast('Snapshot saved, but the dashboard could not refresh.');
+      });
+      const panel = $('#camera');
+      if (panel) panel.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    } catch (error) {
+      showVisionError(error.message || 'AI camera capture failed.');
+    } finally {
+      state.visionBusy = false;
+      syncVisionControls();
+    }
+  }
+
+  function bindVisionForm() {
+    const form = $('#visionForm');
+    if (!form) return;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (state.visionBusy) return;
+      const input = $('#visionSiteInput');
+      captureVision(input ? input.value : '');
+    });
+  }
+
   // ------------------------------------------------------------------- health
   async function loadHealth() {
     const statusEl = $('#engineStatus');
@@ -443,6 +794,7 @@
     try {
       const health = await api('/api/health');
       state.health = health;
+      renderVisionStatus(health.vision || null);
       const limits = health.limits || {};
 
       if (limits.supported_extensions) {
@@ -477,6 +829,7 @@
       }
     } catch {
       state.health = null;
+      renderVisionStatus(null);
       renderDemos([]);
       if (statusEl) {
         statusEl.classList.remove('is-loading');
@@ -907,7 +1260,7 @@
     const [stats, analyses] = await Promise.all([api('/api/stats'), api('/api/analyses?limit=8')]);
     renderStats(stats);
     renderAnalyses(analyses);
-    await refreshAlerts();
+    await Promise.all([refreshAlerts(), refreshVisionObservations().catch(() => {})]);
   }
 
   async function refreshAlerts() {
@@ -940,7 +1293,7 @@
           title: openView ? 'No open alerts' : 'No alerts yet',
           text: openView
             ? 'Everything has been acknowledged. Switch to “All” to review the history.'
-            : 'Analyze a recording to screen it for chainsaw, blast-like, vehicle, and human signals.',
+            : 'Analyze a recording or scan the AI camera to screen for acoustic and visual signals.',
         })
       );
       return;
@@ -951,12 +1304,13 @@
   function buildAlertCard(alert) {
     const acknowledged = alert.status === 'acknowledged';
     const severity = SEVERITY_LABEL[alert.severity] || alert.severity;
+    const isVision = alert.source === 'vision' && Boolean(alert.observation_id);
     const card = el('article', {
       class: `alert-card sev-${alert.severity}${acknowledged ? ' is-acknowledged' : ''}`,
       dataset: { alertId: alert.id },
     });
     const head = el('div', { class: 'alert-card-head' }, [
-      el('span', { class: 'alert-sev', text: `${severity} alert` }),
+      el('span', { class: 'alert-sev', text: `${isVision ? 'AI camera · ' : ''}${severity} alert` }),
       el('time', {
         class: 'alert-time',
         datetime: alert.created_at,
@@ -968,24 +1322,40 @@
     const message = el('p', { class: 'alert-message', text: alert.message });
     const location = el('div', { class: 'alert-loc' }, [
       el('strong', { text: alert.site || 'Unassigned site', title: alert.site || 'Unassigned site' }),
-      el('span', { text: alert.filename || 'Recording' }),
+      el('span', { text: alert.filename || (isVision ? 'IMX500 snapshot' : 'Recording') }),
     ]);
-    let action;
-    if (acknowledged) {
-      action = el('span', { class: 'ack-pill' }, [icon('check'), 'Acknowledged']);
-    } else {
-      action = el(
-        'button',
-        {
-          type: 'button',
-          class: 'ack-button',
-          'aria-label': `Acknowledge alert: ${alert.title}`,
-          onclick: (event) => acknowledgeAlert(alert.id, event.currentTarget),
-        },
-        ['Acknowledge']
+    const actions = el('div', { class: 'alert-actions' });
+    if (isVision) {
+      actions.append(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'ack-button alert-view-button',
+            'aria-label': `View camera snapshot for: ${alert.title}`,
+            onclick: () => openVisionObservation(alert.observation_id, { scroll: true }),
+          },
+          ['View snapshot']
+        )
       );
     }
-    card.append(head, title, message, el('div', { class: 'alert-foot' }, [location, action]));
+    if (acknowledged) {
+      actions.append(el('span', { class: 'ack-pill' }, [icon('check'), 'Acknowledged']));
+    } else {
+      actions.append(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'ack-button',
+            'aria-label': `Acknowledge alert: ${alert.title}`,
+            onclick: (event) => acknowledgeAlert(alert.id, event.currentTarget),
+          },
+          ['Acknowledge']
+        )
+      );
+    }
+    card.append(head, title, message, el('div', { class: 'alert-foot' }, [location, actions]));
     return card;
   }
 
@@ -1075,8 +1445,11 @@
     bindUpload();
     bindForm();
     bindAlertFilters();
+    bindVisionForm();
     bindResize();
+    renderVisionObservation(null);
     syncControls();
+    syncVisionControls();
 
     loadHealth().finally(() => {
       refreshDashboard().catch(() => {

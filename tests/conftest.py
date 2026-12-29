@@ -61,6 +61,7 @@ def settings(tmp_path):
         data_dir=data_dir,
         db_path=data_dir / "test.db",
         upload_dir=data_dir / "uploads",
+        vision_storage_dir=data_dir / "vision",
         max_upload_mb=1,
         max_duration_s=30.0,
     )

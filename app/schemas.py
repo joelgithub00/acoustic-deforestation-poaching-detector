@@ -21,7 +21,9 @@ class EventOut(BaseModel):
 
 class AlertOut(BaseModel):
     id: str
-    analysis_id: str
+    analysis_id: str | None = None
+    observation_id: str | None = None
+    source: Literal["audio", "vision"] = "audio"
     category: str
     category_label: str
     label: str
@@ -97,6 +99,69 @@ class DemoClipOut(BaseModel):
     expected: str
 
 
+class VisionCategoryOut(BaseModel):
+    key: str
+    label: str
+    description: str
+    severity: str
+    classes: list[str] = Field(default_factory=list)
+    alert_threshold: float
+    alerts_enabled: bool
+
+
+class VisionStatusOut(BaseModel):
+    available: bool
+    backend: str = "Sony IMX500 on-camera NPU"
+    camera_model: str | None = None
+    camera_id: str | None = None
+    network_name: str | None = None
+    model_label: str | None = None
+    model_path: str | None = None
+    labels_count: int = 0
+    threshold: float = 0.5
+    error: str | None = None
+    hint: str | None = None
+    categories: list[VisionCategoryOut] = Field(default_factory=list)
+
+
+class BBoxOut(BaseModel):
+    x: float
+    y: float
+    w: float
+    h: float
+
+
+class VisionDetectionOut(BaseModel):
+    label: str
+    category: str
+    category_label: str
+    confidence: float
+    severity: str
+    alert: bool
+    bbox: BBoxOut
+
+
+class VisionObservationOut(BaseModel):
+    id: str
+    site: str
+    created_at: str
+    width: int
+    height: int
+    camera_model: str
+    network_name: str
+    backend: str
+    risk_level: str
+    risk_score: float
+    risk_label: str
+    risk_summary: str
+    detection_count: int
+    alert_count: int
+    detections: list[VisionDetectionOut] = Field(default_factory=list)
+    alerts: list[AlertOut] = Field(default_factory=list)
+    model_info: dict[str, Any] = Field(default_factory=dict)
+    image_url: str
+
+
 class HealthOut(BaseModel):
     status: Literal["ok", "degraded"]
     model_available: bool
@@ -105,3 +170,4 @@ class HealthOut(BaseModel):
     categories: list[CategoryOut] = Field(default_factory=list)
     limits: LimitsOut
     demo_clips: list[DemoClipOut] = Field(default_factory=list)
+    vision: VisionStatusOut | None = None

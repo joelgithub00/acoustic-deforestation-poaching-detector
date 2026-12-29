@@ -23,6 +23,10 @@ FRAME_PATCH_S = 0.96
 FRAME_HOP_S = 0.48
 MERGE_GAP_S = 0.25
 
+DEFAULT_VISION_MODEL = (
+    "/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk"
+)
+
 SUPPORTED_EXTENSIONS = (".wav", ".flac", ".ogg", ".mp3", ".aiff", ".aif")
 MEDIA_TYPES = {
     ".wav": "audio/wav",
@@ -259,19 +263,34 @@ class Settings:
     max_duration_s: float = 300.0
     target_sample_rate: int = TARGET_SAMPLE_RATE
     inference_threads: int = 2
+    vision_storage_dir: Path | None = None
+    vision_model_path: Path = Path(DEFAULT_VISION_MODEL)
+    vision_threshold: float = 0.5
+    vision_enabled: bool = True
 
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
 
+    @property
+    def vision_dir(self) -> Path:
+        return self.vision_storage_dir or (self.data_dir / "vision")
+
     def ensure_directories(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.upload_dir.mkdir(parents=True, exist_ok=True)
+        self.vision_dir.mkdir(parents=True, exist_ok=True)
 
     @classmethod
     def from_env(cls) -> "Settings":
         data_dir = Path(os.getenv("ACOUSTIC_DATA_DIR", PROJECT_ROOT / "data")).expanduser().resolve()
         model_dir = Path(os.getenv("ACOUSTIC_MODEL_DIR", PROJECT_ROOT / "models")).expanduser().resolve()
+        vision_enabled = os.getenv("ACOUSTIC_VISION_ENABLED", "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+            "off",
+        }
         return cls(
             data_dir=data_dir,
             db_path=Path(os.getenv("ACOUSTIC_DB_PATH", data_dir / "detector.db")).expanduser().resolve(),
@@ -285,4 +304,12 @@ class Settings:
             max_duration_s=float(os.getenv("ACOUSTIC_MAX_DURATION_S", "300")),
             target_sample_rate=TARGET_SAMPLE_RATE,
             inference_threads=int(os.getenv("ACOUSTIC_INFERENCE_THREADS", "2")),
+            vision_storage_dir=Path(
+                os.getenv("ACOUSTIC_VISION_DIR", data_dir / "vision")
+            ).expanduser().resolve(),
+            vision_model_path=Path(
+                os.getenv("ACOUSTIC_VISION_MODEL", DEFAULT_VISION_MODEL)
+            ).expanduser(),
+            vision_threshold=float(os.getenv("ACOUSTIC_VISION_THRESHOLD", "0.5")),
+            vision_enabled=vision_enabled,
         )

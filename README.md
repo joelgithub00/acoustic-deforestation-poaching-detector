@@ -2,7 +2,7 @@
 
 **Acoustic deforestation and poaching detector — local MVP prototype.**
 
-Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehicle/engine, and human-voice signatures using [YAMNet](https://www.kaggle.com/models/google/yamnet/tensorFlow2/yamnet/1) running locally through ONNX Runtime. It turns the results into a waveform timeline, reviewable events, and alerts that a ranger or analyst can acknowledge in a browser dashboard.
+Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehicle/engine, and human-voice signatures using [YAMNet](https://www.kaggle.com/models/google/yamnet/tensorFlow2/yamnet/1) running locally through ONNX Runtime. It turns the results into a waveform timeline, reviewable events, and alerts that a ranger or analyst can acknowledge in a browser dashboard. On Raspberry Pi 5, the optional **Official Raspberry Pi AI Camera (Sony IMX500)** adds on-demand object detection on the camera's neural accelerator, with snapshots, bounding boxes, and unified visual alerts.
 
 > **Decision support only — not evidence.** YAMNet is a general AudioSet classifier, not a field-validated poaching or logging detector. Thresholds are starting heuristics. Always verify detections with trained people before acting. See [Limitations and safety](#limitations-and-safety).
 
@@ -18,8 +18,9 @@ Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehic
 - Risk summary (`none` / `low` / `medium` / `high` / `critical`), peak-confidence gauge, waveform + event timeline, playable audio, event list, and alert cards.
 - Alert feed with **Open / All** filters and an **Acknowledge** action (the API also supports setting an alert back to unacknowledged).
 - SQLite history of analyses, events, alerts, and waveforms; reopen any recent recording from the activity table.
+- **Raspberry Pi AI Camera (Sony IMX500)** integration: `POST /api/vision/capture` captures a JPEG snapshot and reads COCO object detections produced on the IMX500 on-camera NPU (SSD MobileNetV2 FPNLite 320x320). The dashboard overlays bounding boxes, saves snapshots under `data/vision/`, and adds person/vehicle visual alerts to the same alert feed. The Pi CPU is not used for vision inference.
 - Offline CLI for batch screening and JSON export.
-- Offline unit, API, and real-model integration tests.
+- Offline unit, API, and real-model integration tests (camera tests use a deterministic fake vision provider).
 
 ## Screenshots
 
@@ -91,19 +92,33 @@ cd acoustic-deforestation-poaching-detector
 bash scripts/install_pi5.sh
 ```
 
-`install_pi5.sh` creates `.venv`, installs `requirements.txt`, downloads and verifies the YAMNet model, and installs a `systemd` service bound to `0.0.0.0:8000` with 4 ONNX Runtime threads (`PORT` and `ACOUSTIC_INFERENCE_THREADS` can be overridden). Open `http://<pi-ip>:8000` from another device on the same LAN or Tailscale. The Pi needs no sound card; audio plays in your browser. Data stays on the Pi under `data/` (`detector.db` and `uploads/`).
+`install_pi5.sh` installs the Raspberry Pi AI Camera packages (`imx500-all`, `python3-opencv`) when apt is available, creates `.venv`, installs `requirements.txt`, downloads and verifies the YAMNet model, and installs a `systemd` service bound to `0.0.0.0:8000` with 4 ONNX Runtime threads (`PORT` and `ACOUSTIC_INFERENCE_THREADS` can be overridden). Open `http://<pi-ip>:8000` from another device on the same LAN or Tailscale. The Pi needs no sound card; audio plays in your browser. Data stays on the Pi under `data/` (`detector.db`, `uploads/`, and `vision/` for camera snapshots).
 
-See [docs/PI5.md](docs/PI5.md) for install details, verified timings, data inspection, service commands, and security/microphone notes.
+### Official Raspberry Pi AI Camera (Sony IMX500)
+
+The AI Camera connects to a Pi 5 `CAM/DISP` CSI port and runs object detection in its on-camera neural accelerator. It must be connected **before powering on the Pi** (Pi 5 CSI cameras are not hot-pluggable), then check:
+
+```bash
+rpicam-hello --list-cameras   # should list: imx500 [4056x3040]
+sudo systemctl restart acoustic-sentinel.service
+```
+
+The dashboard's **AI camera** panel shows either **IMX500 ready** or **Camera not connected** with setup guidance. Click **Scan camera** to capture a snapshot and see bounding boxes and detections. Person detections at ≥ 55% confidence raise high-severity visual alerts; vehicle detections at ≥ 55% raise medium-severity visual alerts. Animals, equipment, and other COCO objects are context only. All visual alerts join the same alert feed and can be acknowledged.
+
+The app runs in `.venv` but loads Picamera2 and system OpenCV from `/usr/lib/python3/dist-packages`; no extra Python packages are added to `requirements.txt`. If the camera is absent, the model is missing, or Picamera2 fails to import, `/api/health` still reports `status: "ok"` for audio and reports vision as unavailable with an actionable hint. You can disable vision probing with `ACOUSTIC_VISION_ENABLED=0`.
+
+See [docs/PI5.md](docs/PI5.md) for install details, AI Camera setup, API endpoints, verified timings, data inspection, service commands, and security/microphone notes.
 
 ## Using the dashboard
 
 1. Optionally enter a **site or patrol sector** (for example, `Demo - Logging road`).
 2. Drop an audio recording onto the drop zone, use **Choose file**, or click one of the sample recording chips (**Gunshot**, **Chainsaw**, **Vehicle**, **Forest ambience**).
 3. Click **Analyze recording**. The result panel shows the risk summary, audio player, waveform with highlighted event windows, detected events, and raised alerts.
-4. In the **Alert feed**, click **Acknowledge** once an alert has been reviewed. Switch between **Open** and **All** to see open versus acknowledged alerts. The stat cards and **Recent recordings** table refresh after each analysis or alert change. Reopening an alert (`{"status":"unacknowledged"}`) is currently available through the API, not the dashboard.
-5. Click a file name in **Recent recordings** to reopen a saved analysis, including its events, alerts, waveform, and audio.
+4. In the **Alert feed**, click **Acknowledge** once an alert has been reviewed. Switch between **Open** and **All** to see open versus acknowledged alerts. The stat cards, camera panel, and **Recent recordings** table refresh after each analysis or alert change. Reopening an alert (`{"status":"unacknowledged"}`) is currently available through the API, not the dashboard.
+5. On a Raspberry Pi with an IMX500 AI Camera, use the **AI camera** panel: enter an optional site and click **Scan camera**. The latest snapshot appears with bounding-box overlays, detected objects, and a visual risk summary; recent captures are listed below. Visual alerts in the alert feed include **AI camera** and **View snapshot** controls.
+6. Click a file name in **Recent recordings** to reopen a saved analysis, including its events, alerts, waveform, and audio.
 
-Recordings and the SQLite database stay on this machine under `data/` by default. There is no cloud upload and no external alert delivery.
+Recordings, camera snapshots, and the SQLite database stay on this machine under `data/` by default. There is no cloud upload and no external alert delivery.
 
 ## Demo clips and expected results
 
@@ -149,11 +164,16 @@ gunshot_incident.wav  (2.8 s)
 | `GET` | `/api/analyses?limit=20` | Recent analyses, newest first (`limit` 1–100) |
 | `GET` | `/api/analyses/{id}` | One analysis with its events, alerts, and waveform |
 | `GET` | `/api/analyses/{id}/audio` | Original audio for playback |
-| `GET` | `/api/alerts?limit=30&status=unacknowledged` | Alerts, newest first; optional `unacknowledged` or `acknowledged` filter |
-| `PATCH` | `/api/alerts/{id}` | Body `{"status": "acknowledged"}` or `{"status": "unacknowledged"}` |
-| `GET` | `/api/stats` | Totals for analyses, alerts, open alerts, critical alerts, and events |
+| `GET` | `/api/alerts?limit=30&status=unacknowledged&source=vision` | Unified audio + visual alerts, newest first; optional status (`unacknowledged`/`acknowledged`) and source (`audio`/`vision`) filters |
+| `PATCH` | `/api/alerts/{id}` | Body `{"status": "acknowledged"}` or `{"status": "unacknowledged"}` (works for audio and visual alerts) |
+| `GET` | `/api/stats` | Totals for audio analyses, combined alerts/open/critical alerts, and combined events/detections |
+| `GET` | `/api/vision/status` | IMX500 camera availability, model, thresholds, and visual categories |
+| `POST` | `/api/vision/capture` | Optional form field `site`; capture a snapshot, run IMX500 object detection, save image + observation, and return detections/alerts |
+| `GET` | `/api/vision/observations?limit=20` | Recent camera observations with detections and alerts, newest first |
+| `GET` | `/api/vision/observations/{id}` | One camera observation |
+| `GET` | `/api/vision/observations/{id}/image` | Saved JPEG snapshot for the observation |
 
-The UI is served at `/` and static assets at `/static/*`; demo audio is served at `/demo/*`. Upload errors return JSON `detail` messages with 400, 413, 500, or 503 status codes.
+The UI is served at `/` and static assets at `/static/*`; demo audio is served at `/demo/*`. `/api/health` also includes a `vision` block with camera availability, model details, and troubleshooting hints. Upload errors return JSON `detail` messages with 400, 413, 500, or 503 status codes; a missing camera returns 503 from `/api/vision/capture`.
 
 ## How detection works
 
@@ -163,9 +183,17 @@ The UI is served at `/` and static assets at `/static/*`; demo audio is served a
 4. **Alert:** An event raises an alert when its confidence reaches the category's alert threshold and alerts are enabled for that category.
 5. **Summarize:** Overall risk is the highest severity among alerting events. If there are events but no alerts, risk is `low`; with no events it is `none`. `risk_score` is the highest alert confidence (or highest event confidence when there are no alerts). Human-voice events never alert.
 
+### AI Camera vision pipeline (Raspberry Pi 5)
+
+1. **Detect:** Picamera2 opens the IMX500 with the official `imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk` network. The RPK is uploaded to the camera, and SSD MobileNetV2 FPNLite 320x320 object detection runs in the IMX500's neural accelerator rather than the Pi CPU.
+2. **Capture:** A request yields both the main-stream ISP image and `CnnOutputTensor` detections. Boxes are converted to normalized `(x, y, w, h)` coordinates relative to the snapshot.
+3. **Classify:** Raw COCO labels are grouped in `app/vision.py`: `person` (high, alerts ≥ 55%), `vehicle` (medium, alerts ≥ 55%), `animal` and `equipment` (low, context only), and `object` (other low context). Raw detections below `ACOUSTIC_VISION_THRESHOLD` (default 0.5) are dropped.
+4. **Persist & alert:** The JPEG is saved under `data/vision/`, metadata/detections go into `vision_observations`, and alerting categories create one summarized alert per category in `vision_alerts` (e.g. `2 people` uses the highest-confidence detection label). Visual alerts share `/api/alerts` with audio alerts and carry `source: "vision"`.
+5. **Review:** The dashboard overlays boxes on the snapshot and lists each detection with confidence and context/alert status. Visual alerts are decision support only.
+
 ### Starting thresholds
 
-All values live in `app/config.py` and are returned by `/api/health`. They are **heuristic starting points**, not locally calibrated values.
+All values live in `app/config.py` (audio) and `app/vision.py` (visual categories); thresholds are also returned by `/api/health`. They are **heuristic starting points**, not locally calibrated values.
 
 | Category | Severity | Event ≥ | Alert ≥ | Mapped YAMNet classes |
 | --- | --- | --- | --- | --- |
@@ -189,6 +217,10 @@ Copy `.env.example` to `.env` and start with `uvicorn app.main:app --env-file .e
 | `ACOUSTIC_MAX_UPLOAD_MB` | `50` | Maximum upload size |
 | `ACOUSTIC_MAX_DURATION_S` | `300` | Maximum recording length in seconds |
 | `ACOUSTIC_INFERENCE_THREADS` | `2` | ONNX Runtime CPU intra-op threads |
+| `ACOUSTIC_VISION_DIR` | `<data>/vision` | Stored AI Camera JPEG snapshots |
+| `ACOUSTIC_VISION_MODEL` | `/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk` | IMX500 object-detection RPK model |
+| `ACOUSTIC_VISION_THRESHOLD` | `0.5` | Minimum COCO detection confidence passed to visual analysis |
+| `ACOUSTIC_VISION_ENABLED` | `1` | Set `0`/`false` to disable AI Camera probing and capture |
 
 To reset all local history, stop the server and delete the `data/` directory (the app recreates it on the next start).
 
@@ -199,7 +231,7 @@ To reset all local history, stop the server and delete the `data/` directory (th
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Current suite: **38 passed, 1 warning** (a third-party Starlette deprecation notice from `fastapi.testclient`). Coverage includes audio decoding/validation/resampling, peak envelopes, category mapping and class-map validation, frame merging/threshold/risk logic, API upload/history/alert/stats/error paths, and real-model end-to-end checks against all four demo clips. Integration tests skip automatically if the model files are absent. Set `ACOUSTIC_*` environment variables only if needed; tests use temporary data directories.
+Current suite: **43 passed, 1 warning** (a third-party Starlette deprecation notice from `fastapi.testclient`). Coverage includes audio decoding/validation/resampling, peak envelopes, category mapping and class-map validation, frame merging/threshold/risk logic, API upload/history/alert/stats/error paths, visual detection grouping/thresholds, AI Camera capture/snapshot/alert/acknowledgement/503-unavailable API paths with a fake vision provider, and real-model end-to-end checks against all four demo clips. Integration tests skip automatically if the model files are absent. Set `ACOUSTIC_*` environment variables only if needed; tests use temporary data directories.
 
 ## Project structure
 
@@ -210,9 +242,10 @@ app/
   cli.py               offline batch CLI
   config.py            settings, categories, thresholds, demo metadata, model hashes
   detector.py          YAMNet ONNX session, event merging, risk summary, alert text
+  vision.py            IMX500 Picamera2 provider, COCO mapping, visual risk/alert logic
   main.py              FastAPI app factory, routes, static/demo serving
   schemas.py           Pydantic API models
-  storage.py           SQLite schema and CRUD
+  storage.py           SQLite schema and CRUD (audio + vision tables)
   static/
     index.html         dashboard markup
     styles.css         dark responsive styling
@@ -228,7 +261,7 @@ docs/
   screenshots/         README / LinkedIn images
   demo/                30-second demo video and poster
 tests/                 pytest suite (fakes for API tests, real model for integration)
-data/                  runtime database and uploads (git-ignored, created on first run)
+data/                  runtime database, audio uploads, and camera snapshots (git-ignored, created on first run)
 requirements.txt       runtime dependencies
 requirements-dev.txt   test dependencies
 .env.example           optional environment overrides
@@ -240,8 +273,9 @@ requirements-dev.txt   test dependencies
 - **Domain mismatch is visible in the demos.** The gunshot demo is classified as Fireworks; real distant, suppressed, or forest-reflected gunshots may be missed or mislabeled. Fireworks, firecrackers, backfires, hammering, and other blasts can trigger critical alerts.
 - **False positives and misses are expected.** The chainsaw demo also raises a vehicle alert, and low chainsaw thresholds are a deliberate trade-off to surface weak signals. Engines, machinery, music, and other sounds can trigger similar alerts. Keep human review in the loop and tune thresholds against labeled local clips.
 - **Coarse localization.** Events are built from overlapping 0.96 s windows, so boundaries are approximate and overlapping categories can describe the same sound. There is no direction, distance, or species identification.
-- **File uploads only.** There is no live microphone, streaming sensor, or continuous monitoring; every analysis is a manual upload or CLI invocation. Maximum 5 minutes per file by default.
-- **Local single-user tool.** No authentication, roles, TLS, rate limiting, or multi-user concurrency controls. Do not expose the server to a public network as-is. Uploads and the database are stored unencrypted under `data/` and kept until you delete them; there is no delete/retention API.
+- **File uploads and on-demand camera snapshots only.** There is no live microphone, streaming sensor, continuous camera recording, or background monitoring; every audio analysis is a manual upload or CLI invocation, and every camera observation is a manual **Scan camera** request. Maximum 5 minutes per audio file by default.
+- **AI Camera caveats.** The IMX500 model is a general-purpose COCO detector (80 object classes), not a field-validated poaching or weapons detector. People and vehicles have many benign explanations; backpack/knife detections are not weapon classification proof. Detection quality depends on lighting, distance, camera angle, and mounting. Visual alerts and thresholds are heuristic starting points. The AI Camera was integrated while the test Pi had no camera physically connected; real-camera verification is pending connection. Hardware support requires Raspberry Pi OS `imx500-all`, `python3-opencv`, and Picamera2, and is not available on Windows/macOS laptops.
+- **Local single-user tool.** No authentication, roles, TLS, rate limiting, or multi-user concurrency controls. Do not expose the server to a public network as-is. Uploads, camera snapshots, and the database are stored unencrypted under `data/` and kept until you delete them; there is no delete/retention API.
 - **In-app alerts only.** Alerts appear in the dashboard and API. There is no SMS, email, push, or ranger-dispatch integration. Acknowledgement is a manual local status toggle, not incident command workflow.
 - **Format support depends on `soundfile`/libsndfile.** WAV demos are verified end to end; other listed formats depend on the bundled libsndfile build. Browser playback additionally depends on the browser's codecs.
 - **Synchronous processing.** Each upload is decoded and scored in a request thread; large files take longer, and concurrent uploads compete for CPU. Model loading adds a few seconds at server start.

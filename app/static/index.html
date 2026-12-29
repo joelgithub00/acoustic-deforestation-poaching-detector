@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Acoustic Sentinel — Deforestation &amp; Poaching Detector</title>
-  <meta name="description" content="Local acoustic screening for chainsaws, gunshots, vehicles, and human activity in forest recordings.">
+  <meta name="description" content="Local acoustic screening for chainsaws, gunshots, vehicles, and human activity, with optional Sony IMX500 AI Camera vision on Raspberry Pi 5.">
   <meta name="theme-color" content="#0b1310">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%230e1b15'/%3E%3Cpath d='M9 25h5l3-9 5 17 4-13 3 7h10' fill='none' stroke='%23b7e07a' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
@@ -32,6 +32,7 @@
         </span>
       </a>
       <nav class="site-nav" aria-label="Primary">
+        <a href="#camera">AI Camera</a>
         <a href="#analyze">Analyze</a>
         <a href="#alerts">Alerts</a>
         <a href="#activity">Activity</a>
@@ -52,7 +53,7 @@
         <p class="hero-lede">
           Upload a field recording and screen it for chainsaws, gunshots, vehicles, and human
           activity in seconds. It runs locally on this machine, turning sound into alerts your
-          team can verify.
+          team can verify. On Raspberry Pi 5, a Sony IMX500 AI Camera adds on-device visual context.
         </p>
         <div class="hero-actions">
           <a class="button button-primary" href="#analyze">
@@ -63,7 +64,7 @@
         </div>
         <ul class="hero-facts" aria-label="Highlights">
           <li><span class="fact-dot fact-dot-green" aria-hidden="true"></span>Runs offline after setup</li>
-          <li><span class="fact-dot fact-dot-amber" aria-hidden="true"></span>4 threat-signal groups</li>
+          <li><span class="fact-dot fact-dot-amber" aria-hidden="true"></span>YAMNet audio + IMX500 vision</li>
           <li><span class="fact-dot fact-dot-red" aria-hidden="true"></span>Alerts require human review</li>
         </ul>
       </div>
@@ -114,7 +115,7 @@
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">Recordings analyzed</span><span class="stat-icon stat-icon-green" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M4 10h2.2l1.6-4.5 2.7 9 1.8-6.2 1.3 2.7H16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
         <strong class="stat-value" id="statAnalyses">0</strong>
-        <span class="stat-note">Total screened on this device</span>
+        <span class="stat-note">Audio recordings screened on this device</span>
       </article>
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">Open alerts</span><span class="stat-icon stat-icon-amber" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 3.2 2.8 16h14.4L10 3.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="13.8" r=".9" fill="currentColor"/></svg></span></div>
@@ -124,7 +125,7 @@
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">Detected events</span><span class="stat-icon stat-icon-blue" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/><path d="M10 3v3M10 14v3M3 10h3M14 10h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
         <strong class="stat-value" id="statEvents">0</strong>
-        <span class="stat-note">Across all four signal groups</span>
+        <span class="stat-note">Across acoustic and camera signals</span>
       </article>
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">Critical alerts</span><span class="stat-icon stat-icon-red" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 2.8 16.5 5v4.4c0 3.8-2.6 6.4-6.5 7.8-3.9-1.4-6.5-4-6.5-7.8V5L10 2.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 6.8v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="13" r=".9" fill="currentColor"/></svg></span></div>
@@ -133,11 +134,101 @@
       </article>
     </section>
 
+    <section class="panel vision-panel" id="camera" aria-labelledby="camera-title">
+      <header class="panel-head vision-head">
+        <div>
+          <p class="eyebrow">01 — AI camera</p>
+          <h2 id="camera-title">Visual sentinel</h2>
+        </div>
+        <div class="vision-head-meta">
+          <span class="vision-pill" id="visionStatusPill" role="status" aria-live="polite">
+            <span class="vision-pill-dot" aria-hidden="true"></span>
+            <span id="visionStatusText">Checking camera…</span>
+          </span>
+          <span class="panel-chip">Sony IMX500 NPU</span>
+        </div>
+      </header>
+
+      <div class="vision-grid">
+        <div class="vision-viewer">
+          <div class="vision-media" id="visionMedia">
+            <img id="visionImage" alt="Snapshot from the AI camera" hidden>
+            <div class="vision-overlay" id="visionOverlay" aria-hidden="true"></div>
+            <div class="vision-placeholder" id="visionPlaceholder">
+              <span class="vision-placeholder-icon" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="34" height="34" fill="none">
+                  <rect x="4" y="8" width="24" height="17" rx="4" stroke="currentColor" stroke-width="1.8"/>
+                  <circle cx="16" cy="16.5" r="5" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="M11 8l1.6-2.6h6.8L21 8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  <circle cx="24" cy="12" r="1" fill="currentColor"/>
+                </svg>
+              </span>
+              <strong id="visionPlaceholderTitle">No snapshot yet</strong>
+              <span id="visionPlaceholderText">Connect the AI Camera and scan to run object detection on the IMX500 neural accelerator.</span>
+            </div>
+          </div>
+          <div class="vision-caption">
+            <span class="mono-label" id="visionCaption">IMX500 · on-camera inference</span>
+            <span class="vision-caption-meta" id="visionCaptionMeta">On-demand snapshot</span>
+          </div>
+          <div class="vision-summary" id="visionSummary" hidden></div>
+        </div>
+
+        <div class="vision-side">
+          <div class="vision-status-card" id="visionStatusCard">
+            <div class="vision-status-row">
+              <span class="vision-status-dot" id="visionStatusDot" aria-hidden="true"></span>
+              <strong id="visionStatusTitle">Checking AI Camera…</strong>
+            </div>
+            <p class="vision-status-detail" id="visionStatusDetail">Looking for a Sony IMX500 AI Camera on this Raspberry Pi.</p>
+            <p class="vision-hint" id="visionHint" hidden></p>
+            <dl class="vision-facts">
+              <div><dt>Model</dt><dd id="visionFactModel">SSD MobileNetV2</dd></div>
+              <div><dt>Network</dt><dd id="visionFactNetwork">—</dd></div>
+              <div><dt>Backend</dt><dd id="visionFactBackend">IMX500 NPU</dd></div>
+              <div><dt>Classes</dt><dd id="visionFactClasses">COCO</dd></div>
+            </dl>
+          </div>
+
+          <form id="visionForm" novalidate>
+            <div class="field">
+              <label for="visionSiteInput">Site or patrol sector <span class="label-optional">optional</span></label>
+              <input id="visionSiteInput" name="site" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Tambopata — Trail 3">
+            </div>
+            <div id="visionError" class="form-message form-message-error" role="alert" hidden></div>
+            <div class="vision-actions">
+              <button type="submit" class="button button-primary" id="visionCaptureBtn" disabled>
+                <span class="spinner spinner-button" id="visionSpinner" aria-hidden="true" hidden></span>
+                <span id="visionCaptureLabel">Scan camera</span>
+              </button>
+              <span class="vision-note">Runs SSD object detection in the IMX500 on-camera neural accelerator; Pi CPU inference is not used.</span>
+            </div>
+          </form>
+
+          <div class="vision-detections-wrap">
+            <div class="vision-subhead">
+              <span>Detected objects</span>
+              <span class="count-badge" id="visionDetectionCount">0</span>
+            </div>
+            <div id="visionDetections" class="vision-detections"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="vision-history-wrap" id="visionHistoryWrap" hidden>
+        <div class="vision-subhead">
+          <span>Recent camera captures</span>
+          <span class="vision-caption-meta">Saved on this Raspberry Pi</span>
+        </div>
+        <div id="visionHistory" class="vision-history"></div>
+      </div>
+    </section>
+
     <div class="workspace-grid">
       <section class="panel analyze-panel" id="analyze" aria-labelledby="analyze-title">
         <header class="panel-head">
           <div>
-            <p class="eyebrow">01 — Analyze</p>
+            <p class="eyebrow">02 — Analyze</p>
             <h2 id="analyze-title">Screen a recording</h2>
           </div>
           <span class="panel-chip" id="formatChip">WAV · FLAC · OGG · MP3</span>
@@ -204,7 +295,7 @@
       <aside class="panel alerts-panel" id="alerts" aria-labelledby="alerts-title">
         <header class="panel-head">
           <div>
-            <p class="eyebrow">02 — Alerts</p>
+            <p class="eyebrow">03 — Alerts</p>
             <h2 id="alerts-title">Alert feed</h2>
           </div>
           <div class="segmented" role="group" aria-label="Filter alerts">
@@ -219,7 +310,7 @@
     <section class="panel activity-panel" id="activity" aria-labelledby="activity-title">
       <header class="panel-head">
         <div>
-          <p class="eyebrow">03 — Activity</p>
+          <p class="eyebrow">04 — Activity</p>
           <h2 id="activity-title">Recent recordings</h2>
         </div>
         <span class="panel-chip panel-chip-quiet">Newest first</span>
@@ -273,7 +364,7 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <strong>Acoustic Sentinel</strong>
-        <span>Deforestation &amp; poaching acoustic detector · Local MVP</span>
+        <span>Deforestation &amp; poaching acoustic + visual detector · Local MVP</span>
       </div>
       <p class="footer-note">Decision support only. Confirm alerts with trained rangers. Demo audio is used for prototype evaluation; see the project README for attribution.</p>
     </div>
