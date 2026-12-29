@@ -178,12 +178,12 @@ sudo systemctl restart acoustic-sentinel.service
 
 ## Verified results on the test Pi 5
 
-- `pytest -q`: **43 passed, 1 warning** (real YAMNet integration tests plus fake-vision API tests; hardware camera verification pending physical connection)
+- `pytest -q`: **43 passed, 1 warning in 3.33 s** (real YAMNet integration tests plus fake-vision API tests; hardware camera verification pending physical connection)
 - Uploading the 2.8 s gunshot demo from the laptop to `http://192.168.137.33:8000/api/analyses`:
   - Upload + inference + SQLite save round trip: **~0.10 s**
   - Result: **critical**, 69% peak confidence, one alert (`Possible gunshot or explosive`, YAMNet label `Fireworks`)
 - Chainsaw CLI demo: **high**, 3 alerts, peak 79% (vehicle) / 42% and 36% (chainsaw)
-- AI Camera integration: Picamera2 + IMX500 import confirmed inside `.venv` with system OpenCV; `/api/health` reports `vision.available: false` with a clear "No Sony IMX500 AI Camera detected" hint until the camera is physically connected. Live snapshot/detection verification is the next step after connecting the camera and rebooting.
+- AI Camera integration: Picamera2 + IMX500 import confirmed inside `.venv` with system OpenCV; `/api/health` reports `status: "ok"` for audio while `vision.available: false` with a clear "No Sony IMX500 AI Camera detected" hint. `/api/vision/capture` returns HTTP 503 with that hint, the dashboard loads with the offline camera panel, and the systemd unit includes `SupplementaryGroups=video`. Live snapshot/detection verification is the next step after connecting the camera and rebooting.
 - Data paths remain under `~/acoustic-deforestation-poaching-detector/data/`; deleting that directory resets audio and vision history.
 
 ## Notes and limitations

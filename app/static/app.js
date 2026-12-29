@@ -615,6 +615,7 @@
   }
 
   function renderVisionObservation(observation) {
+    const media = $('#visionMedia');
     const image = $('#visionImage');
     const overlay = $('#visionOverlay');
     const placeholder = $('#visionPlaceholder');
@@ -624,6 +625,7 @@
     const captionMeta = $('#visionCaptionMeta');
     if (!image || !overlay) return;
     if (!observation) {
+      if (media) media.style.aspectRatio = '';
       image.hidden = true;
       image.removeAttribute('src');
       delete image.dataset.obsId;
@@ -651,6 +653,9 @@
     }
 
     if (placeholder) placeholder.hidden = true;
+    if (media && Number(observation.width) > 0 && Number(observation.height) > 0) {
+      media.style.aspectRatio = `${Number(observation.width)} / ${Number(observation.height)}`;
+    }
     image.hidden = false;
     const source = observation.image_url || `/api/vision/observations/${encodeURIComponent(observation.id)}/image`;
     if (image.dataset.obsId !== observation.id) {
