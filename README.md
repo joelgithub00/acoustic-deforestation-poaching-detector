@@ -81,6 +81,20 @@ python -m uvicorn app.main:app --reload
 
 The script checks pinned SHA-256 hashes (see `app/config.py`), retries transient failures, and is idempotent. Model files are intentionally git-ignored. If they are missing, the server still starts in a degraded state and `/api/health` reports `model_available: false`.
 
+## Raspberry Pi 5 (headless)
+
+The same dashboard runs on a Raspberry Pi 5 (4 GB+, 64-bit Debian 13 / Raspberry Pi OS, Python 3.12+). Verified on a Pi 5 Model B with Python 3.13.5: all dependencies install from wheels and the test suite passes.
+
+```bash
+git clone https://github.com/joelgithub00/acoustic-deforestation-poaching-detector.git
+cd acoustic-deforestation-poaching-detector
+bash scripts/install_pi5.sh
+```
+
+`install_pi5.sh` creates `.venv`, installs `requirements.txt`, downloads and verifies the YAMNet model, and installs a `systemd` service bound to `0.0.0.0:8000` with 4 ONNX Runtime threads (`PORT` and `ACOUSTIC_INFERENCE_THREADS` can be overridden). Open `http://<pi-ip>:8000` from another device on the same LAN or Tailscale. The Pi needs no sound card; audio plays in your browser. Data stays on the Pi under `data/` (`detector.db` and `uploads/`).
+
+See [docs/PI5.md](docs/PI5.md) for install details, verified timings, data inspection, service commands, and security/microphone notes.
+
 ## Using the dashboard
 
 1. Optionally enter a **site or patrol sector** (for example, `Demo - Logging road`).
@@ -208,6 +222,11 @@ models/                downloaded YAMNet files (git-ignored)
 samples/               copies of demo WAVs + ATTRIBUTION.md
 scripts/
   download_model.py    downloads and SHA-256-verifies model files
+  install_pi5.sh       Raspberry Pi 5 one-shot install + systemd service
+docs/
+  PI5.md               Raspberry Pi 5 deployment and data guide
+  screenshots/         README / LinkedIn images
+  demo/                30-second demo video and poster
 tests/                 pytest suite (fakes for API tests, real model for integration)
 data/                  runtime database and uploads (git-ignored, created on first run)
 requirements.txt       runtime dependencies
