@@ -25,12 +25,25 @@ from .config import (
     risk_copy,
 )
 from .detector import Detector, DetectorError, YamnetDetector, describe_alert
+from .field import (
+    FIELD_ALERT_SEVERITY,
+    build_field_alert,
+    field_event_message,
+    normalize_field_gps,
+)
 from .schemas import (
     AlertOut,
     AlertUpdate,
     AnalysisOut,
     CategoryOut,
     DemoClipOut,
+    FieldBuzzerAck,
+    FieldBuzzerRequest,
+    FieldDeviceOut,
+    FieldEventIn,
+    FieldEventOut,
+    FieldTelemetryAck,
+    FieldTelemetryIn,
     HealthOut,
     LimitsOut,
     StatsOut,
@@ -65,6 +78,20 @@ def clean_site(raw_site: str | None) -> str:
     site = re.sub(r"[\x00-\x1f\x7f]+", " ", raw_site or "")
     site = re.sub(r"\s+", " ", site).strip()
     return site[:80] or "Unassigned site"
+
+
+def clean_optional_site(raw_site: str | None) -> str | None:
+    if raw_site is None or not raw_site.strip():
+        return None
+    return clean_site(raw_site)
+
+
+def now_values() -> tuple[str, float]:
+    current = datetime.now(timezone.utc)
+    return (
+        current.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        current.timestamp(),
+    )
 
 
 def with_risk_copy(analysis: dict[str, Any]) -> AnalysisOut:
@@ -311,13 +338,147 @@ def create_app(settings: Settings | None = None, detector: Detector | None = Non
         media_type = MEDIA_TYPES.get(audio_path.suffix.lower(), "application/octet-stream")
         return FileResponse(audio_path, media_type=media_type)
 
+    # --------------------------------------------------------- ESP8266 field node
+    @app.post("/api/esp/telemetry", response_model=FieldTelemetryAck)
+    def field_telemetry(request: Request, payload: FieldTelemetryIn) -> FieldTelemetryAck:
+        active_settings: Settings = request.app.state.settings
+        active_storage: Storage = request.app.state.storage
+        now_iso, now_epoch = now_values()
+        gps = normalize_field_gps(payload.gps)
+        site = clean_optional_site(payload.site)
+        active_storage.upsert_field_device(
+            payload.model_dump(exclude={"gps", "site"}),
+            gps=gps,
+            site=site,
+            now_iso=now_iso,
+            now_epoch=now_epoch,
+            offline_after_s=active_settings.field_offline_after_s,
+        )
+        command = active_storage.pop_field_command(payload.device_id, now_iso)
+        return FieldTelemetryAck(
+            device_id=payload.device_id,
+            server_time=now_iso,
+            buzzer_ms=command["duration_ms"] if command is not None else 0,
+        )
+
+    @app.post("/api/esp/events", response_model=FieldEventOut, status_code=201)
+    def field_event(request: Request, payload: FieldEventIn) -> FieldEventOut:
+        active_settings: Settings = request.app.state.settings
+        active_storage: Storage = request.app.state.storage
+        now_iso, now_epoch = now_values()
+        gps = normalize_field_gps(payload.gps)
+        site = clean_optional_site(payload.site)
+        device = active_storage.upsert_field_device(
+            payload.model_dump(exclude={"gps", "site", "kind", "peak_raw", "duration_ms"}),
+            gps=gps,
+            site=site,
+            now_iso=now_iso,
+            now_epoch=now_epoch,
+            offline_after_s=active_settings.field_offline_after_s,
+        )
+        if payload.sound_percent is not None:
+            sound_percent = float(payload.sound_percent)
+        else:
+            raw = int(payload.sound_raw or 0)
+            sound_percent = round(min(100.0, max(0.0, raw / 1023.0 * 100.0)), 1)
+        event_id = uuid.uuid4().hex[:12]
+        title, message = field_event_message(
+            device_id=payload.device_id,
+            site=device["site"],
+            sound_percent=sound_percent,
+            peak_raw=payload.peak_raw,
+            gps=gps,
+        )
+        event_payload = {
+            "id": event_id,
+            "device_id": payload.device_id,
+            "site": device["site"],
+            "created_at": now_iso,
+            "kind": payload.kind,
+            "severity": FIELD_ALERT_SEVERITY,
+            "title": title,
+            "message": message,
+            "sound_raw": payload.sound_raw,
+            "sound_percent": sound_percent,
+            "threshold_percent": payload.threshold_percent,
+            "peak_raw": payload.peak_raw,
+            "duration_ms": payload.duration_ms,
+            "gps": gps,
+            "firmware_version": payload.firmware_version,
+            "uptime_ms": payload.uptime_ms,
+        }
+        alert_payload = build_field_alert(
+            event_id=event_id,
+            device_id=payload.device_id,
+            site=device["site"],
+            sound_percent=sound_percent,
+            peak_raw=payload.peak_raw,
+            gps=gps,
+            created_at=now_iso,
+        )
+        active_storage.save_field_event(event_payload, alert_payload)
+        command = active_storage.pop_field_command(payload.device_id, now_iso)
+        saved = active_storage.get_field_event(event_id)
+        if saved is None:
+            raise HTTPException(status_code=500, detail="Could not load the saved field event.")
+        saved["buzzer_ms"] = command["duration_ms"] if command is not None else 0
+        return FieldEventOut.model_validate(saved)
+
+    @app.get("/api/esp/devices", response_model=list[FieldDeviceOut])
+    def list_field_devices(request: Request) -> list[FieldDeviceOut]:
+        active_settings: Settings = request.app.state.settings
+        _, now_epoch = now_values()
+        rows = request.app.state.storage.list_field_devices(
+            now_epoch=now_epoch, offline_after_s=active_settings.field_offline_after_s
+        )
+        return [FieldDeviceOut.model_validate(row) for row in rows]
+
+    @app.get("/api/esp/devices/{device_id}", response_model=FieldDeviceOut)
+    def get_field_device(request: Request, device_id: str) -> FieldDeviceOut:
+        active_settings: Settings = request.app.state.settings
+        _, now_epoch = now_values()
+        row = request.app.state.storage.get_field_device(
+            device_id, now_epoch=now_epoch, offline_after_s=active_settings.field_offline_after_s
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Field node not found.")
+        return FieldDeviceOut.model_validate(row)
+
+    @app.post("/api/esp/devices/{device_id}/buzzer", response_model=FieldBuzzerAck, status_code=202)
+    def queue_field_buzzer(
+        request: Request, device_id: str, payload: FieldBuzzerRequest
+    ) -> FieldBuzzerAck:
+        active_settings: Settings = request.app.state.settings
+        active_storage: Storage = request.app.state.storage
+        now_iso, now_epoch = now_values()
+        device = active_storage.get_field_device(
+            device_id, now_epoch=now_epoch, offline_after_s=active_settings.field_offline_after_s
+        )
+        if device is None:
+            raise HTTPException(status_code=404, detail="Field node not found.")
+        duration_ms = max(100, min(int(payload.duration_ms), int(active_settings.field_buzzer_max_ms)))
+        pending = active_storage.queue_field_command(device_id, "buzzer", duration_ms, now_iso)
+        return FieldBuzzerAck(
+            device_id=device_id, duration_ms=duration_ms, pending_commands=pending
+        )
+
+    @app.get("/api/esp/events", response_model=list[FieldEventOut])
+    def list_field_events(
+        request: Request,
+        limit: int = Query(default=30, ge=1, le=100),
+        device_id: str | None = Query(default=None, max_length=64),
+    ) -> list[FieldEventOut]:
+        rows = request.app.state.storage.list_field_events(limit=limit, device_id=device_id)
+        return [FieldEventOut.model_validate(row) for row in rows]
+
     @app.get("/api/alerts", response_model=list[AlertOut])
     def list_alerts(
         request: Request,
         limit: int = Query(default=30, ge=1, le=100),
         status: str | None = Query(default=None, pattern="^(acknowledged|unacknowledged)$"),
+        source: str | None = Query(default=None, pattern="^(audio|field)$"),
     ) -> list[AlertOut]:
-        rows = request.app.state.storage.list_alerts(limit=limit, status=status)
+        rows = request.app.state.storage.list_alerts(limit=limit, status=status, source=source)
         return [AlertOut.model_validate(row) for row in rows]
 
     @app.patch("/api/alerts/{alert_id}", response_model=AlertOut)

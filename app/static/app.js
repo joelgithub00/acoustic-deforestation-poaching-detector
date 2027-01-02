@@ -37,6 +37,12 @@
     alertFilter: 'unacknowledged',
     currentAnalysis: null,
     toastTimer: null,
+    fieldDevices: [],
+    fieldSelectedDeviceId: null,
+    fieldEvents: [],
+    fieldEventsDeviceId: null,
+    fieldEventCounts: null,
+    fieldPollTimer: null,
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -182,6 +188,20 @@
     if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
     if (diff < 86400) return `${Math.floor(diff / 3600)} h ago`;
     return formatDateTime(iso);
+  }
+
+  function formatUptime(milliseconds) {
+    let total = Math.max(0, Math.floor((Number(milliseconds) || 0) / 1000));
+    const days = Math.floor(total / 86400);
+    total %= 86400;
+    const hours = Math.floor(total / 3600);
+    total %= 3600;
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    if (days > 0) return `${days}d ${hours}h`;
+    if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+    if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+    return `${seconds}s`;
   }
 
   function hexToRgba(hex, alpha) {
@@ -940,7 +960,7 @@
           title: openView ? 'No open alerts' : 'No alerts yet',
           text: openView
             ? 'Everything has been acknowledged. Switch to “All” to review the history.'
-            : 'Analyze a recording to screen it for chainsaw, blast-like, vehicle, and human signals.',
+            : 'Analyze a recording or let an ESP8266 field node report a sound event. New alerts will appear here for review.',
         })
       );
       return;
@@ -950,13 +970,17 @@
 
   function buildAlertCard(alert) {
     const acknowledged = alert.status === 'acknowledged';
+    const isField = alert.source === 'field';
     const severity = SEVERITY_LABEL[alert.severity] || alert.severity;
     const card = el('article', {
-      class: `alert-card sev-${alert.severity}${acknowledged ? ' is-acknowledged' : ''}`,
+      class: `alert-card sev-${alert.severity}${acknowledged ? ' is-acknowledged' : ''}${isField ? ' source-field' : ''}`,
       dataset: { alertId: alert.id },
     });
     const head = el('div', { class: 'alert-card-head' }, [
-      el('span', { class: 'alert-sev', text: `${severity} alert` }),
+      el('span', {
+        class: 'alert-sev',
+        text: isField ? `Field node · ${severity} alert` : `${severity} alert`,
+      }),
       el('time', {
         class: 'alert-time',
         datetime: alert.created_at,
@@ -966,9 +990,12 @@
     ]);
     const title = el('h3', { class: 'alert-title', text: alert.title });
     const message = el('p', { class: 'alert-message', text: alert.message });
+    const sourceLabel = isField
+      ? `ESP8266 · ${alert.device_id || 'field node'}`
+      : alert.filename || 'Recording';
     const location = el('div', { class: 'alert-loc' }, [
       el('strong', { text: alert.site || 'Unassigned site', title: alert.site || 'Unassigned site' }),
-      el('span', { text: alert.filename || 'Recording' }),
+      el('span', { text: sourceLabel }),
     ]);
     let action;
     if (acknowledged) {
@@ -985,7 +1012,26 @@
         ['Acknowledge']
       );
     }
-    card.append(head, title, message, el('div', { class: 'alert-foot' }, [location, action]));
+    const actions = [action];
+    if (isField && alert.device_id) {
+      actions.unshift(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'view-node-button',
+            onclick: () => focusFieldDevice(alert.device_id),
+          },
+          ['View node']
+        )
+      );
+    }
+    card.append(
+      head,
+      title,
+      message,
+      el('div', { class: 'alert-foot' }, [location, el('div', { class: 'alert-actions' }, actions)])
+    );
     return card;
   }
 
@@ -1002,11 +1048,345 @@
       });
       showToast('Alert acknowledged.');
       await refreshDashboard();
+      if (state.fieldEventsDeviceId) {
+        refreshFieldEvents(state.fieldEventsDeviceId).catch(() => {});
+      }
     } catch (error) {
       button.disabled = false;
       button.textContent = original;
       showToast(error.message || 'Could not acknowledge the alert.');
     }
+  }
+
+  // --------------------------------------------------------------- field node
+  function selectedFieldDevice() {
+    return state.fieldDevices.find((device) => device.device_id === state.fieldSelectedDeviceId) || null;
+  }
+
+  async function refreshFieldDevices({ initial = false } = {}) {
+    const devices = await api('/api/esp/devices');
+    const list = Array.isArray(devices) ? devices : [];
+    const previousCounts = state.fieldEventCounts;
+    const nextCounts = {};
+    list.forEach((device) => {
+      nextCounts[device.device_id] = Number(device.event_count) || 0;
+    });
+    const hasNewEvent =
+      !initial &&
+      previousCounts !== null &&
+      list.some((device) => (Number(device.event_count) || 0) > (Number(previousCounts[device.device_id]) || 0));
+    state.fieldDevices = list;
+    state.fieldEventCounts = nextCounts;
+
+    if (list.length) {
+      if (!state.fieldSelectedDeviceId || !list.some((device) => device.device_id === state.fieldSelectedDeviceId)) {
+        const preferred = list.find((device) => device.online) || list[0];
+        state.fieldSelectedDeviceId = preferred.device_id;
+        state.fieldEventsDeviceId = null;
+      }
+    } else {
+      state.fieldSelectedDeviceId = null;
+      state.fieldEventsDeviceId = null;
+      state.fieldEvents = [];
+    }
+
+    renderFieldDevices();
+    const selected = selectedFieldDevice();
+    if (selected && (state.fieldEventsDeviceId !== selected.device_id || hasNewEvent || initial)) {
+      await refreshFieldEvents(selected.device_id);
+    } else if (!selected) {
+      renderFieldEvents();
+    }
+    if (hasNewEvent) {
+      showToast('New field sensor event received.');
+      await refreshDashboard();
+    }
+  }
+
+  function renderFieldDevices() {
+    const empty = $('#fieldEmpty');
+    const content = $('#fieldContent');
+    const pill = $('#fieldStatusPill');
+    const statusText = $('#fieldStatusText');
+    const select = $('#fieldDeviceSelect');
+    const devices = state.fieldDevices || [];
+    if (!empty || !content || !pill || !statusText || !select) return;
+
+    if (!devices.length) {
+      empty.hidden = false;
+      content.hidden = true;
+      pill.classList.remove('is-ready', 'is-offline');
+      statusText.textContent = 'Looking for nodes…';
+      return;
+    }
+
+    empty.hidden = true;
+    content.hidden = false;
+    const onlineCount = devices.filter((device) => device.online).length;
+    pill.classList.toggle('is-ready', onlineCount > 0);
+    pill.classList.toggle('is-offline', onlineCount === 0);
+    statusText.textContent = onlineCount > 0
+      ? `${onlineCount} of ${devices.length} node${devices.length === 1 ? '' : 's'} online`
+      : `${devices.length} node${devices.length === 1 ? '' : 's'} offline`;
+
+    select.replaceChildren(
+      ...devices.map((device) =>
+        el(
+          'option',
+          { value: device.device_id },
+          [`${device.device_id} · ${device.site}${device.online ? '' : ' (offline)'}`]
+        )
+      )
+    );
+    select.value = state.fieldSelectedDeviceId || devices[0].device_id;
+
+    const device = selectedFieldDevice() || devices[0];
+    const siteLabel = $('#fieldSelectedSite');
+    if (siteLabel) siteLabel.textContent = device.site || 'Unassigned site';
+
+    const setText = (selector, value) => {
+      const node = $(selector);
+      if (node) node.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
+    };
+
+    const soundPercent = Math.max(0, Math.min(100, Number(device.sound_percent) || 0));
+    const threshold = Number(device.threshold_percent);
+    const hasThreshold = Number.isFinite(threshold) && threshold > 0;
+    setText('#fieldSoundValue', `${Math.round(soundPercent)}%`);
+    const raw = device.sound_raw === null || device.sound_raw === undefined ? 0 : Number(device.sound_raw);
+    setText('#fieldSoundRaw', `Raw swing ${raw} / 1023`);
+    const meterFill = $('#fieldMeterFill');
+    if (meterFill) {
+      meterFill.style.width = `${soundPercent}%`;
+      meterFill.classList.toggle(
+        'is-active',
+        Boolean(device.sound_detected) || (hasThreshold && soundPercent >= threshold)
+      );
+    }
+    const meterThreshold = $('#fieldMeterThreshold');
+    if (meterThreshold) {
+      meterThreshold.hidden = !hasThreshold;
+      if (hasThreshold) {
+        meterThreshold.style.left = `${Math.max(0, Math.min(100, threshold))}%`;
+        meterThreshold.title = `Analog trigger at ${Math.round(threshold)}%`;
+      }
+    }
+    setText(
+      '#fieldThresholdNote',
+      hasThreshold ? `Analog trigger ${Math.round(threshold)}%` : 'Digital comparator trigger'
+    );
+    const soundBadge = $('#fieldSoundBadge');
+    if (soundBadge) {
+      const active = Boolean(device.sound_detected);
+      soundBadge.textContent = active ? 'Sound detected' : device.buzzer_on ? 'Buzzer active' : 'Listening';
+      soundBadge.className = `field-badge${active ? ' is-alert' : device.buzzer_on ? ' is-warn' : ''}`;
+    }
+    setText('#fieldBuzzerState', device.buzzer_on ? 'Sounding now' : 'Idle · beeps on event');
+    const buzzerButton = $('#fieldBuzzerBtn');
+    if (buzzerButton) {
+      const pending = Number(device.pending_commands) || 0;
+      buzzerButton.disabled = !device.online;
+      buzzerButton.textContent = !device.online
+        ? 'Node offline'
+        : pending > 0
+          ? `Queued (${pending})`
+          : 'Test buzzer';
+    }
+
+    const gps = device.gps || {};
+    const hasFix =
+      Boolean(gps.fix) &&
+      gps.latitude !== null &&
+      gps.latitude !== undefined &&
+      gps.longitude !== null &&
+      gps.longitude !== undefined &&
+      Number.isFinite(Number(gps.latitude)) &&
+      Number.isFinite(Number(gps.longitude));
+    const gpsBadge = $('#fieldGpsBadge');
+    if (gpsBadge) {
+      gpsBadge.textContent = hasFix ? 'GPS fix' : 'No fix';
+      gpsBadge.className = `field-badge${hasFix ? ' is-good' : ''}`;
+    }
+    const coords = $('#fieldGpsCoords');
+    const gpsLink = $('#fieldGpsLink');
+    const gpsHint = $('#fieldGpsHint');
+    if (hasFix) {
+      const latitude = Number(gps.latitude);
+      const longitude = Number(gps.longitude);
+      if (coords) coords.textContent = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+      if (gpsLink) {
+        gpsLink.hidden = false;
+        gpsLink.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(latitude)}&mlon=${encodeURIComponent(longitude)}#map=16/${latitude}/${longitude}`;
+      }
+      if (gpsHint) gpsHint.textContent = 'Approximate receiver position reported by the node. Treat as a search area, not an exact target.';
+    } else {
+      if (coords) coords.textContent = 'Waiting for satellite lock';
+      if (gpsLink) gpsLink.hidden = true;
+      if (gpsHint) gpsHint.textContent = 'Place the GPS antenna with a clear view of the sky. Coordinates are only trusted when the module reports a fix.';
+    }
+    setText('#fieldGpsSats', gps.satellites === null || gps.satellites === undefined ? '—' : gps.satellites);
+    setText('#fieldGpsHdop', gps.hdop === null || gps.hdop === undefined ? '—' : Number(gps.hdop).toFixed(1));
+    setText('#fieldGpsAltitude', hasFix && gps.altitude_m !== null && gps.altitude_m !== undefined
+      ? `${Math.round(Number(gps.altitude_m))} m`
+      : '—');
+    setText('#fieldGpsAge', hasFix && gps.age_ms !== null && gps.age_ms !== undefined
+      ? `${Math.max(0, Math.round(Number(gps.age_ms) / 1000))} s`
+      : '—');
+
+    const nodeBadge = $('#fieldNodeBadge');
+    if (nodeBadge) {
+      nodeBadge.textContent = device.online ? 'Online' : 'Offline';
+      nodeBadge.className = `field-badge${device.online ? ' is-good' : ' is-offline'}`;
+    }
+    setText('#fieldNodeId', device.device_id);
+    setText('#fieldNodeFirmware', device.firmware_version || '—');
+    setText('#fieldNodeIp', device.ip || '—');
+    setText('#fieldNodeRssi', device.rssi_dbm === null || device.rssi_dbm === undefined ? '—' : `${device.rssi_dbm} dBm`);
+    setText('#fieldNodeUptime', device.uptime_ms === null || device.uptime_ms === undefined ? '—' : formatUptime(device.uptime_ms));
+    setText('#fieldNodeHeap', device.free_heap === null || device.free_heap === undefined ? '—' : formatBytes(device.free_heap));
+    setText('#fieldNodeLastSeen', formatRelative(device.last_seen_at));
+    const lastSeen = $('#fieldNodeLastSeen');
+    if (lastSeen) lastSeen.title = formatDateTime(device.last_seen_at);
+    setText('#fieldNodeEvents', String(Number(device.event_count) || 0));
+  }
+
+  async function refreshFieldEvents(deviceId) {
+    const events = await api(`/api/esp/events?limit=12&device_id=${encodeURIComponent(deviceId)}`);
+    if (state.fieldSelectedDeviceId !== deviceId) return;
+    state.fieldEvents = Array.isArray(events) ? events : [];
+    state.fieldEventsDeviceId = deviceId;
+    renderFieldEvents();
+  }
+
+  function renderFieldEvents() {
+    const container = $('#fieldEvents');
+    if (!container) return;
+    container.replaceChildren();
+    const events = state.fieldEvents || [];
+    const countBadge = $('#fieldEventCount');
+    if (countBadge) countBadge.textContent = `${events.length} event${events.length === 1 ? '' : 's'}`;
+    if (!events.length) {
+      container.append(
+        emptyState({
+          iconName: 'wave',
+          info: true,
+          title: 'No sensor events yet',
+          text: 'Trigger the LM393 sound sensor or run scripts/simulate_esp8266.py to test the laptop pipeline.',
+          compact: true,
+        })
+      );
+      return;
+    }
+    events.forEach((event) => {
+      const gps = event.gps || {};
+      const hasFix =
+        Boolean(gps.fix) &&
+        gps.latitude !== null &&
+        gps.latitude !== undefined &&
+        gps.longitude !== null &&
+        gps.longitude !== undefined;
+      const alert = event.alert || {};
+      const severity = SEVERITY_LABEL[event.severity] || event.severity || 'Field';
+      const gpsText = hasFix
+        ? `GPS ${Number(gps.latitude).toFixed(5)}, ${Number(gps.longitude).toFixed(5)} · ${gps.satellites ?? 0} sats`
+        : 'GPS fix unavailable';
+      const metaParts = [
+        `Sound ${Math.round(Number(event.sound_percent) || 0)}%`,
+        `Peak ${event.peak_raw ?? '—'} / 1023`,
+        gpsText,
+        alert.status === 'acknowledged' ? 'Alert acknowledged' : 'Alert open',
+      ];
+      container.append(
+        el('article', { class: `field-event sev-${event.severity || 'medium'}` }, [
+          el('div', { class: 'field-event-head' }, [
+            el('div', { class: 'field-event-title-wrap' }, [
+              el('span', { class: 'field-event-sev', text: `${severity} field event` }),
+              el('h4', { text: event.title || 'Field sound event' }),
+            ]),
+            el('time', {
+              class: 'field-event-time',
+              datetime: event.created_at,
+              title: formatDateTime(event.created_at),
+              text: formatRelative(event.created_at),
+            }),
+          ]),
+          el('p', { class: 'field-event-message', text: event.message || '' }),
+          el(
+            'div',
+            { class: 'field-event-meta' },
+            metaParts.map((text) => el('span', { text }))
+          ),
+        ])
+      );
+    });
+  }
+
+  async function queueFieldBuzzer(deviceId, button) {
+    if (!button || button.disabled) return;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Queueing…';
+    try {
+      const result = await api(`/api/esp/devices/${encodeURIComponent(deviceId)}/buzzer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ duration_ms: 1000 }),
+      });
+      showToast(`Buzzer pulse queued (${result.duration_ms} ms). It plays on the node's next check-in.`);
+      await refreshFieldDevices({ initial: true });
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = original;
+      showToast(error.message || 'Could not queue the buzzer test.');
+    }
+  }
+
+  async function focusFieldDevice(deviceId) {
+    try {
+      if (!state.fieldDevices.some((device) => device.device_id === deviceId)) {
+        await refreshFieldDevices({ initial: true });
+      }
+      if (state.fieldDevices.some((device) => device.device_id === deviceId)) {
+        state.fieldSelectedDeviceId = deviceId;
+        state.fieldEventsDeviceId = null;
+        renderFieldDevices();
+        await refreshFieldEvents(deviceId);
+      }
+    } catch {
+      // Still scroll to the panel even if the refresh failed.
+    }
+    const panel = $('#field');
+    if (panel) panel.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  function bindFieldControls() {
+    const select = $('#fieldDeviceSelect');
+    if (select) {
+      select.addEventListener('change', () => {
+        const deviceId = select.value;
+        if (!deviceId) return;
+        state.fieldSelectedDeviceId = deviceId;
+        state.fieldEventsDeviceId = null;
+        renderFieldDevices();
+        refreshFieldEvents(deviceId).catch(() => showToast('Could not load field sensor events.'));
+      });
+    }
+    const buzzerButton = $('#fieldBuzzerBtn');
+    if (buzzerButton) {
+      buzzerButton.addEventListener('click', () => {
+        const device = selectedFieldDevice();
+        if (!device || !device.online) return;
+        queueFieldBuzzer(device.device_id, buzzerButton);
+      });
+    }
+  }
+
+  function startFieldPolling() {
+    if (state.fieldPollTimer) return;
+    state.fieldPollTimer = window.setInterval(() => {
+      if (document.hidden) return;
+      refreshFieldDevices().catch(() => {});
+    }, 4000);
   }
 
   function renderAnalyses(analyses) {
@@ -1075,6 +1455,7 @@
     bindUpload();
     bindForm();
     bindAlertFilters();
+    bindFieldControls();
     bindResize();
     syncControls();
 
@@ -1082,6 +1463,10 @@
       refreshDashboard().catch(() => {
         showToast('Could not refresh the dashboard. Check that the local server is running.');
       });
+      refreshFieldDevices({ initial: true }).catch(() => {
+        showToast('Could not refresh field node status.');
+      });
+      startFieldPolling();
     });
   }
 

@@ -15,6 +15,13 @@ models/*.part
 # Runtime state: SQLite database and uploaded recordings
 data/
 
+# ESP8266 firmware local configuration/build output
+firmware/**/acoustic_config.h
+firmware/**/build/
+firmware/**/*.bin
+firmware/**/*.elf
+firmware/**/*.map
+
 # Local tooling / OS files
 *.log
 *.part

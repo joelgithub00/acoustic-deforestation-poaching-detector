@@ -2,7 +2,7 @@
 
 **Acoustic deforestation and poaching detector — local MVP prototype.**
 
-Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehicle/engine, and human-voice signatures using [YAMNet](https://www.kaggle.com/models/google/yamnet/tensorFlow2/yamnet/1) running locally through ONNX Runtime. It turns the results into a waveform timeline, reviewable events, and alerts that a ranger or analyst can acknowledge in a browser dashboard.
+Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehicle/engine, and human-voice signatures using [YAMNet](https://www.kaggle.com/models/google/yamnet/tensorFlow2/yamnet/1) running locally through ONNX Runtime. It turns the results into a waveform timeline, reviewable events, and alerts that a ranger or analyst can acknowledge in a browser dashboard. The laptop version can also receive WiFi telemetry and GPS-tagged loud-sound events from an ESP8266 field node (LM393 sound sensor, NEO-6M GPS, active buzzer) and show them in the same dashboard and alert feed.
 
 > **Decision support only — not evidence.** YAMNet is a general AudioSet classifier, not a field-validated poaching or logging detector. Thresholds are starting heuristics. Always verify detections with trained people before acting. See [Limitations and safety](#limitations-and-safety).
 
@@ -17,7 +17,8 @@ Acoustic Sentinel screens a recorded clip for chainsaw, gunshot/explosive, vehic
 - Per-frame class scores grouped into four conservation signal categories, merged into time-ranged events, with configurable event and alert thresholds.
 - Risk summary (`none` / `low` / `medium` / `high` / `critical`), peak-confidence gauge, waveform + event timeline, playable audio, event list, and alert cards.
 - Alert feed with **Open / All** filters and an **Acknowledge** action (the API also supports setting an alert back to unacknowledged).
-- SQLite history of analyses, events, alerts, and waveforms; reopen any recent recording from the activity table.
+- **ESP8266 field node integration** on the laptop build: WiFi telemetry, live LM393 sound level, NEO-6M GPS fix/coordinates, node health, recent sensor events, a **Test buzzer** command, and field alerts merged into the unified alert feed. Includes ready-to-flash Arduino firmware and a no-hardware simulator.
+- SQLite history of analyses, events, alerts, waveforms, field nodes, and field events; reopen any recent recording from the activity table.
 - Offline CLI for batch screening and JSON export.
 - Offline unit, API, and real-model integration tests.
 
@@ -49,17 +50,17 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python scripts\download_model.py
 
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Open <http://127.0.0.1:8000>. Interactive API docs are at <http://127.0.0.1:8000/docs> and the health check is at <http://127.0.0.1:8000/api/health>.
+Open <http://127.0.0.1:8000>. Interactive API docs are at <http://127.0.0.1:8000/docs> and the health check is at <http://127.0.0.1:8000/api/health>. The `--host 0.0.0.0` binding lets an ESP8266 node on the same trusted LAN reach the server; if you are only using uploads, `--host 127.0.0.1` is sufficient. Do not expose port 8000 to the internet.
 
 If PowerShell blocks the activation script, skip activation and call the environment directly:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe scripts\download_model.py
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 ### macOS / Linux
@@ -69,7 +70,7 @@ python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python scripts/download_model.py
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 ### Model files
@@ -83,13 +84,46 @@ The script checks pinned SHA-256 hashes (see `app/config.py`), retries transient
 
 ## Using the dashboard
 
-1. Optionally enter a **site or patrol sector** (for example, `Demo - Logging road`).
-2. Drop an audio recording onto the drop zone, use **Choose file**, or click one of the sample recording chips (**Gunshot**, **Chainsaw**, **Vehicle**, **Forest ambience**).
-3. Click **Analyze recording**. The result panel shows the risk summary, audio player, waveform with highlighted event windows, detected events, and raised alerts.
-4. In the **Alert feed**, click **Acknowledge** once an alert has been reviewed. Switch between **Open** and **All** to see open versus acknowledged alerts. The stat cards and **Recent recordings** table refresh after each analysis or alert change. Reopening an alert (`{"status":"unacknowledged"}`) is currently available through the API, not the dashboard.
-5. Click a file name in **Recent recordings** to reopen a saved analysis, including its events, alerts, waveform, and audio.
+1. **Field node panel:** when an ESP8266 node is powered and connected to the same WiFi, its status, LM393 sound meter, NEO-6M GPS position, node health, and recent sensor events update automatically every few seconds. Use **Test buzzer** to queue a short buzzer pulse for the node's next check-in.
+2. Optionally enter a **site or patrol sector** (for example, `Demo - Logging road`) in the audio form.
+3. Drop an audio recording onto the drop zone, use **Choose file**, or click one of the sample recording chips (**Gunshot**, **Chainsaw**, **Vehicle**, **Forest ambience**).
+4. Click **Analyze recording**. The result panel shows the risk summary, audio player, waveform with highlighted event windows, detected events, and raised alerts.
+5. In the **Alert feed**, click **Acknowledge** once an alert has been reviewed. Field-node alerts carry a **Field node** label and a **View node** shortcut. Switch between **Open** and **All** to see open versus acknowledged alerts. The stat cards, field-node panel, and **Recent recordings** table refresh as analyses, field events, and acknowledgements arrive. Reopening an alert (`{"status":"unacknowledged"}`) is currently available through the API, not the dashboard.
+6. Click a file name in **Recent recordings** to reopen a saved analysis, including its events, alerts, waveform, and audio.
 
-Recordings and the SQLite database stay on this machine under `data/` by default. There is no cloud upload and no external alert delivery.
+Recordings, field telemetry, and the SQLite database stay on this machine under `data/` by default. There is no cloud upload and no external alert delivery. Field nodes talk to the laptop over the local WiFi network only.
+
+## ESP8266 field node (laptop hardware add-on)
+
+The laptop build supports this hardware kit:
+
+- NodeMCU ESP8266 CH340 WiFi development board
+- LM393 sound detection sensor module
+- u-blox NEO-6M GPS module with EEPROM
+- 3.5–5.5 V active buzzer module
+- NodeMCU ESP8266 serial port baseboard
+
+**Default wiring:** LM393 `DO → D6`, `AO → A0`, `VCC → 3V3`, `GND → GND`; NEO-6M `TX → D1`, `RX → D2` (optional), `VCC → 3V3`, `GND → GND`; buzzer module `I/O → D5`, `VCC → 5 V rail`, `GND → GND`.
+
+Quick steps:
+
+```powershell
+# 1) Copy and edit WiFi / laptop LAN address / site name
+Copy-Item firmware\esp8266_sound_node\config.example.h firmware\esp8266_sound_node\acoustic_config.h
+notepad firmware\esp8266_sound_node\acoustic_config.h
+
+# 2) Compile for NodeMCU 1.0 (ESP-12E) and flash (replace COMx)
+arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 firmware\esp8266_sound_node
+arduino-cli upload -p COMx --fqbn esp8266:esp8266:nodemcuv2 firmware\esp8266_sound_node
+
+# 3) Optional: test the laptop pipeline without hardware
+.\.venv\Scripts\python.exe scripts\simulate_esp8266.py --device-id esp8266-demo01
+```
+
+- The firmware uses the ESP8266 Arduino core only (no extra libraries). `acoustic_config.h` is git-ignored.
+- Firmware: [`firmware/esp8266_sound_node/esp8266_sound_node.ino`](firmware/esp8266_sound_node/esp8266_sound_node.ino)
+- Full wiring, calibration, flashing, API, and troubleshooting guide: [`docs/ESP8266.md`](docs/ESP8266.md)
+- The LM393 is a loudness/threshold sensor, not a chainsaw/gunshot classifier; its events are generic `medium` field alerts for human review.
 
 ## Demo clips and expected results
 
@@ -135,9 +169,15 @@ gunshot_incident.wav  (2.8 s)
 | `GET` | `/api/analyses?limit=20` | Recent analyses, newest first (`limit` 1–100) |
 | `GET` | `/api/analyses/{id}` | One analysis with its events, alerts, and waveform |
 | `GET` | `/api/analyses/{id}/audio` | Original audio for playback |
-| `GET` | `/api/alerts?limit=30&status=unacknowledged` | Alerts, newest first; optional `unacknowledged` or `acknowledged` filter |
+| `GET` | `/api/alerts?limit=30&status=unacknowledged&source=audio\|field` | Unified alerts, newest first; optional status and source filters |
 | `PATCH` | `/api/alerts/{id}` | Body `{"status": "acknowledged"}` or `{"status": "unacknowledged"}` |
-| `GET` | `/api/stats` | Totals for analyses, alerts, open alerts, critical alerts, and events |
+| `GET` | `/api/stats` | Totals for analyses, alerts, open alerts, critical alerts, and events (audio + field combined) |
+| `POST` | `/api/esp/telemetry` | ESP8266 heartbeat/state; queues `buzzer_ms` in the response when requested |
+| `POST` | `/api/esp/events` | ESP8266 loud-sound event; creates a field event and unified alert |
+| `GET` | `/api/esp/devices` | Known field nodes with online/offline state, sound, GPS, and health |
+| `GET` | `/api/esp/devices/{id}` | One field node |
+| `POST` | `/api/esp/devices/{id}/buzzer` | Queue a buzzer pulse: `{"duration_ms": 1000}` |
+| `GET` | `/api/esp/events?limit=30&device_id=...` | Recent field sensor events with nested alerts |
 
 The UI is served at `/` and static assets at `/static/*`; demo audio is served at `/demo/*`. Upload errors return JSON `detail` messages with 400, 413, 500, or 503 status codes.
 
@@ -175,8 +215,10 @@ Copy `.env.example` to `.env` and start with `uvicorn app.main:app --env-file .e
 | `ACOUSTIC_MAX_UPLOAD_MB` | `50` | Maximum upload size |
 | `ACOUSTIC_MAX_DURATION_S` | `300` | Maximum recording length in seconds |
 | `ACOUSTIC_INFERENCE_THREADS` | `2` | ONNX Runtime CPU intra-op threads |
+| `ACOUSTIC_FIELD_OFFLINE_S` | `30` | Seconds without ESP8266 telemetry before a field node shows offline |
+| `ACOUSTIC_FIELD_BUZZER_MAX_MS` | `5000` | Maximum queued buzzer pulse duration |
 
-To reset all local history, stop the server and delete the `data/` directory (the app recreates it on the next start).
+To reset all local history, stop the server and delete the `data/` directory (the app recreates it on the next start). This also removes field nodes, field events, and queued buzzer commands.
 
 ## Tests
 
@@ -185,7 +227,7 @@ To reset all local history, stop the server and delete the `data/` directory (th
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Current suite: **38 passed, 1 warning** (a third-party Starlette deprecation notice from `fastapi.testclient`). Coverage includes audio decoding/validation/resampling, peak envelopes, category mapping and class-map validation, frame merging/threshold/risk logic, API upload/history/alert/stats/error paths, and real-model end-to-end checks against all four demo clips. Integration tests skip automatically if the model files are absent. Set `ACOUSTIC_*` environment variables only if needed; tests use temporary data directories.
+Current suite: **49 passed, 1 warning** (a third-party Starlette deprecation notice from `fastapi.testclient`). Coverage includes audio decoding/validation/resampling, peak envelopes, category mapping and class-map validation, frame merging/threshold/risk logic, API upload/history/alert/stats/error paths, real-model end-to-end checks against all four demo clips, and ESP8266 telemetry/events/GPS normalization/buzzer queue/offline/unified-alert tests. Integration tests skip automatically if the model files are absent. Set `ACOUSTIC_*` environment variables only if needed; tests use temporary data directories.
 
 ## Project structure
 
@@ -196,18 +238,26 @@ app/
   cli.py               offline batch CLI
   config.py            settings, categories, thresholds, demo metadata, model hashes
   detector.py          YAMNet ONNX session, event merging, risk summary, alert text
+  field.py             ESP8266 GPS normalization and field-event alert helpers
   main.py              FastAPI app factory, routes, static/demo serving
   schemas.py           Pydantic API models
-  storage.py           SQLite schema and CRUD
+  storage.py           SQLite schema and CRUD (audio + field nodes/events/alerts)
   static/
-    index.html         dashboard markup
+    index.html         dashboard markup (audio + field node panel)
     styles.css         dark responsive styling
     app.js             dashboard logic (no framework or build step)
     demo/              four demo WAV files
+firmware/
+  esp8266_sound_node/
+    esp8266_sound_node.ino   NodeMCU firmware: LM393, NEO-6M GPS, buzzer, WiFi API
+    config.example.h         editable WiFi/URL/pins/timing template
+docs/
+  ESP8266.md           wiring, flashing, calibration, API, troubleshooting
 models/                downloaded YAMNet files (git-ignored)
 samples/               copies of demo WAVs + ATTRIBUTION.md
 scripts/
   download_model.py    downloads and SHA-256-verifies model files
+  simulate_esp8266.py  no-hardware ESP8266 telemetry/event simulator (stdlib only)
 tests/                 pytest suite (fakes for API tests, real model for integration)
 data/                  runtime database and uploads (git-ignored, created on first run)
 requirements.txt       runtime dependencies
@@ -221,8 +271,10 @@ requirements-dev.txt   test dependencies
 - **Domain mismatch is visible in the demos.** The gunshot demo is classified as Fireworks; real distant, suppressed, or forest-reflected gunshots may be missed or mislabeled. Fireworks, firecrackers, backfires, hammering, and other blasts can trigger critical alerts.
 - **False positives and misses are expected.** The chainsaw demo also raises a vehicle alert, and low chainsaw thresholds are a deliberate trade-off to surface weak signals. Engines, machinery, music, and other sounds can trigger similar alerts. Keep human review in the loop and tune thresholds against labeled local clips.
 - **Coarse localization.** Events are built from overlapping 0.96 s windows, so boundaries are approximate and overlapping categories can describe the same sound. There is no direction, distance, or species identification.
-- **File uploads only.** There is no live microphone, streaming sensor, or continuous monitoring; every analysis is a manual upload or CLI invocation. Maximum 5 minutes per file by default.
-- **Local single-user tool.** No authentication, roles, TLS, rate limiting, or multi-user concurrency controls. Do not expose the server to a public network as-is. Uploads and the database are stored unencrypted under `data/` and kept until you delete them; there is no delete/retention API.
+- **Audio analysis is upload/CLI-based.** YAMNet still runs on uploaded clips or CLI input; there is no live audio streaming into YAMNet. The ESP8266 adds live *loudness-threshold* field events, not continuous audio classification. Maximum 5 minutes per file by default.
+- **ESP8266 field events are generic.** The LM393 sensor cannot identify chainsaws, gunshots, or voices; it only reports that sound crossed a locally set threshold or analog envelope. Its field alerts are `medium` severity and require human review. WiFi outages can drop an event that already beeped locally; there is no store-and-forward queue.
+- **GPS is approximate.** NEO-6M fixes drift under canopy or indoors, and placement/orientation of the antenna matters. Treat coordinates as a search area, not evidence.
+- **Local single-user tool.** No authentication, roles, TLS, rate limiting, or multi-user concurrency controls. The ESP8266 endpoints are likewise unauthenticated. Do not expose the server to a public network as-is; keep it on a trusted local network. Uploads, field telemetry, and the database are stored unencrypted under `data/` and kept until you delete them; there is no delete/retention API.
 - **In-app alerts only.** Alerts appear in the dashboard and API. There is no SMS, email, push, or ranger-dispatch integration. Acknowledgement is a manual local status toggle, not incident command workflow.
 - **Format support depends on `soundfile`/libsndfile.** WAV demos are verified end to end; other listed formats depend on the bundled libsndfile build. Browser playback additionally depends on the browser's codecs.
 - **Synchronous processing.** Each upload is decoded and scored in a request thread; large files take longer, and concurrent uploads compete for CPU. Model loading adds a few seconds at server start.

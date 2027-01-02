@@ -21,7 +21,10 @@ class EventOut(BaseModel):
 
 class AlertOut(BaseModel):
     id: str
-    analysis_id: str
+    analysis_id: str | None = None
+    source: Literal["audio", "field"] = "audio"
+    event_id: str | None = None
+    device_id: str | None = None
     category: str
     category_label: str
     label: str
@@ -105,3 +108,101 @@ class HealthOut(BaseModel):
     categories: list[CategoryOut] = Field(default_factory=list)
     limits: LimitsOut
     demo_clips: list[DemoClipOut] = Field(default_factory=list)
+
+
+class FieldGps(BaseModel):
+    fix: bool = False
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    altitude_m: float | None = Field(default=None, ge=-500, le=10000)
+    speed_kmh: float | None = Field(default=None, ge=0, le=1000)
+    course_deg: float | None = Field(default=None, ge=0, le=360)
+    satellites: int = Field(default=0, ge=0, le=64)
+    hdop: float | None = Field(default=None, ge=0, le=100)
+    age_ms: int | None = Field(default=None, ge=0)
+
+
+class FieldTelemetryIn(BaseModel):
+    device_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._:-]+$")
+    site: str | None = Field(default=None, max_length=80)
+    firmware_version: str | None = Field(default=None, max_length=40)
+    ip: str | None = Field(default=None, max_length=64)
+    rssi_dbm: int | None = Field(default=None, ge=-150, le=0)
+    uptime_ms: int | None = Field(default=None, ge=0)
+    free_heap: int | None = Field(default=None, ge=0)
+    sound_raw: int | None = Field(default=None, ge=0, le=4095)
+    sound_percent: float | None = Field(default=None, ge=0, le=100)
+    threshold_percent: float | None = Field(default=None, ge=0, le=100)
+    sound_detected: bool = False
+    buzzer_on: bool = False
+    gps: FieldGps = Field(default_factory=FieldGps)
+
+
+class FieldEventIn(FieldTelemetryIn):
+    kind: Literal["sound_threshold"] = "sound_threshold"
+    peak_raw: int | None = Field(default=None, ge=0, le=4095)
+    duration_ms: int | None = Field(default=None, ge=0, le=600000)
+
+
+class FieldDeviceOut(BaseModel):
+    device_id: str
+    site: str
+    firmware_version: str | None = None
+    ip: str | None = None
+    online: bool
+    age_s: float
+    last_seen_at: str
+    first_seen_at: str
+    rssi_dbm: int | None = None
+    uptime_ms: int | None = None
+    free_heap: int | None = None
+    sound_raw: int | None = None
+    sound_percent: float | None = None
+    threshold_percent: float | None = None
+    sound_detected: bool = False
+    buzzer_on: bool = False
+    gps: FieldGps = Field(default_factory=FieldGps)
+    gps_updated_at: str | None = None
+    event_count: int = 0
+    last_event_at: str | None = None
+    pending_commands: int = 0
+
+
+class FieldEventOut(BaseModel):
+    id: str
+    device_id: str
+    site: str
+    created_at: str
+    kind: str
+    severity: str
+    title: str
+    message: str
+    sound_raw: int | None = None
+    sound_percent: float
+    threshold_percent: float | None = None
+    peak_raw: int | None = None
+    duration_ms: int | None = None
+    gps: FieldGps = Field(default_factory=FieldGps)
+    firmware_version: str | None = None
+    uptime_ms: int | None = None
+    alert: AlertOut | None = None
+    buzzer_ms: int = 0
+
+
+class FieldTelemetryAck(BaseModel):
+    ok: bool = True
+    device_id: str
+    server_time: str
+    buzzer_ms: int = 0
+
+
+class FieldBuzzerRequest(BaseModel):
+    duration_ms: int = Field(default=1000, ge=100, le=10000)
+
+
+class FieldBuzzerAck(BaseModel):
+    ok: bool = True
+    device_id: str
+    queued: bool = True
+    duration_ms: int
+    pending_commands: int = 0

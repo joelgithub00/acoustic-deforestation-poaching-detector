@@ -32,6 +32,7 @@
         </span>
       </a>
       <nav class="site-nav" aria-label="Primary">
+        <a href="#field">Field node</a>
         <a href="#analyze">Analyze</a>
         <a href="#alerts">Alerts</a>
         <a href="#activity">Activity</a>
@@ -51,8 +52,8 @@
         <h1 id="hero-title">Listen for the forest's <em>warning signs.</em></h1>
         <p class="hero-lede">
           Upload a field recording and screen it for chainsaws, gunshots, vehicles, and human
-          activity in seconds. It runs locally on this machine, turning sound into alerts your
-          team can verify.
+          activity in seconds. Connect a WiFi ESP8266 sound node with GPS and its threshold
+          events land in the same local alert feed.
         </p>
         <div class="hero-actions">
           <a class="button button-primary" href="#analyze">
@@ -62,8 +63,8 @@
           <a class="button button-ghost" href="#how">See how it works</a>
         </div>
         <ul class="hero-facts" aria-label="Highlights">
-          <li><span class="fact-dot fact-dot-green" aria-hidden="true"></span>Runs offline after setup</li>
-          <li><span class="fact-dot fact-dot-amber" aria-hidden="true"></span>4 threat-signal groups</li>
+          <li><span class="fact-dot fact-dot-green" aria-hidden="true"></span>Runs locally after setup</li>
+          <li><span class="fact-dot fact-dot-amber" aria-hidden="true"></span>YAMNet + ESP8266 field node</li>
           <li><span class="fact-dot fact-dot-red" aria-hidden="true"></span>Alerts require human review</li>
         </ul>
       </div>
@@ -124,7 +125,7 @@
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">Detected events</span><span class="stat-icon stat-icon-blue" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/><path d="M10 3v3M10 14v3M3 10h3M14 10h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
         <strong class="stat-value" id="statEvents">0</strong>
-        <span class="stat-note">Across all four signal groups</span>
+        <span class="stat-note">Across acoustic and field sensors</span>
       </article>
       <article class="stat-card">
         <div class="stat-top"><span class="stat-label">Critical alerts</span><span class="stat-icon stat-icon-red" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none"><path d="M10 2.8 16.5 5v4.4c0 3.8-2.6 6.4-6.5 7.8-3.9-1.4-6.5-4-6.5-7.8V5L10 2.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 6.8v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="13" r=".9" fill="currentColor"/></svg></span></div>
@@ -133,11 +134,132 @@
       </article>
     </section>
 
+    <section class="panel field-panel" id="field" aria-labelledby="field-title">
+      <header class="panel-head field-head">
+        <div>
+          <p class="eyebrow">01 — Field node</p>
+          <h2 id="field-title">ESP8266 sound sentinel</h2>
+        </div>
+        <div class="field-head-meta">
+          <span class="field-pill" id="fieldStatusPill" role="status" aria-live="polite">
+            <span class="field-pill-dot" aria-hidden="true"></span>
+            <span id="fieldStatusText">Looking for nodes…</span>
+          </span>
+          <span class="panel-chip">ESP8266 · WiFi + GPS + buzzer</span>
+        </div>
+      </header>
+
+      <div class="field-empty" id="fieldEmpty">
+        <strong>No field node has checked in yet.</strong>
+        <p>
+          Flash <code>firmware/esp8266_sound_node</code> to the NodeMCU, configure WiFi and this
+          laptop's LAN address, then power it up. Node telemetry, GPS, sound level, and events
+          appear here automatically. To try it without hardware, run
+          <code>python scripts/simulate_esp8266.py</code>.
+        </p>
+      </div>
+
+      <div id="fieldContent" hidden>
+        <div class="field-toolbar">
+          <label class="field-select-label" for="fieldDeviceSelect">Active field node</label>
+          <select id="fieldDeviceSelect" class="field-select" aria-label="Select field node"></select>
+          <span class="field-selected-site" id="fieldSelectedSite">—</span>
+        </div>
+
+        <div class="field-grid">
+          <article class="field-card field-sound-card" aria-labelledby="fieldSoundTitle">
+            <div class="field-card-head">
+              <div>
+                <p class="field-card-kicker">LM393 acoustic sensor</p>
+                <h3 id="fieldSoundTitle">Sound level</h3>
+              </div>
+              <span class="field-badge" id="fieldSoundBadge">Listening</span>
+            </div>
+            <div class="field-sound-reading">
+              <strong id="fieldSoundValue">0%</strong>
+              <span id="fieldSoundRaw">Raw swing 0 / 1023</span>
+            </div>
+            <div class="field-meter" role="img" aria-label="Current sound sensor level">
+              <div class="field-meter-fill" id="fieldMeterFill"></div>
+              <span class="field-meter-threshold" id="fieldMeterThreshold" hidden></span>
+            </div>
+            <div class="field-meter-caption">
+              <span>Quiet forest</span>
+              <span id="fieldThresholdNote">Analog trigger —</span>
+              <span>Loud sound</span>
+            </div>
+            <div class="field-buzzer-row">
+              <div>
+                <strong>Local buzzer</strong>
+                <span id="fieldBuzzerState">Idle</span>
+              </div>
+              <button type="button" class="button button-secondary button-small" id="fieldBuzzerBtn" disabled>
+                Test buzzer
+              </button>
+            </div>
+            <p class="field-hint">The buzzer sounds on threshold events. A laptop test queues a short pulse for the next node check-in.</p>
+          </article>
+
+          <article class="field-card field-gps-card" aria-labelledby="fieldGpsTitle">
+            <div class="field-card-head">
+              <div>
+                <p class="field-card-kicker">u-blox NEO-6M</p>
+                <h3 id="fieldGpsTitle">GPS position</h3>
+              </div>
+              <span class="field-badge" id="fieldGpsBadge">No fix</span>
+            </div>
+            <p class="field-gps-coords" id="fieldGpsCoords">Waiting for satellite lock</p>
+            <a class="field-gps-link" id="fieldGpsLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              Open approximate location in OpenStreetMap
+            </a>
+            <dl class="field-facts field-gps-facts">
+              <div><dt>Satellites</dt><dd id="fieldGpsSats">—</dd></div>
+              <div><dt>HDOP</dt><dd id="fieldGpsHdop">—</dd></div>
+              <div><dt>Altitude</dt><dd id="fieldGpsAltitude">—</dd></div>
+              <div><dt>Fix age</dt><dd id="fieldGpsAge">—</dd></div>
+            </dl>
+            <p class="field-hint" id="fieldGpsHint">Place the GPS antenna with a clear view of the sky. Coordinates are only trusted when the module reports a fix.</p>
+          </article>
+
+          <article class="field-card field-node-card" aria-labelledby="fieldNodeTitle">
+            <div class="field-card-head">
+              <div>
+                <p class="field-card-kicker">NodeMCU ESP8266</p>
+                <h3 id="fieldNodeTitle">Node health</h3>
+              </div>
+              <span class="field-badge" id="fieldNodeBadge">Waiting</span>
+            </div>
+            <dl class="field-facts">
+              <div><dt>Device ID</dt><dd id="fieldNodeId">—</dd></div>
+              <div><dt>Firmware</dt><dd id="fieldNodeFirmware">—</dd></div>
+              <div><dt>IP address</dt><dd id="fieldNodeIp">—</dd></div>
+              <div><dt>WiFi signal</dt><dd id="fieldNodeRssi">—</dd></div>
+              <div><dt>Uptime</dt><dd id="fieldNodeUptime">—</dd></div>
+              <div><dt>Free heap</dt><dd id="fieldNodeHeap">—</dd></div>
+              <div><dt>Last check-in</dt><dd id="fieldNodeLastSeen">—</dd></div>
+              <div><dt>Events reported</dt><dd id="fieldNodeEvents">0</dd></div>
+            </dl>
+          </article>
+        </div>
+
+        <div class="field-events-wrap">
+          <div class="field-events-head">
+            <div>
+              <h3>Recent sensor events</h3>
+              <p>Newest first · shared with the unified alert feed</p>
+            </div>
+            <span class="panel-chip panel-chip-quiet" id="fieldEventCount">0 events</span>
+          </div>
+          <div id="fieldEvents" class="field-events"></div>
+        </div>
+      </div>
+    </section>
+
     <div class="workspace-grid">
       <section class="panel analyze-panel" id="analyze" aria-labelledby="analyze-title">
         <header class="panel-head">
           <div>
-            <p class="eyebrow">01 — Analyze</p>
+            <p class="eyebrow">02 — Analyze</p>
             <h2 id="analyze-title">Screen a recording</h2>
           </div>
           <span class="panel-chip" id="formatChip">WAV · FLAC · OGG · MP3</span>
@@ -204,7 +326,7 @@
       <aside class="panel alerts-panel" id="alerts" aria-labelledby="alerts-title">
         <header class="panel-head">
           <div>
-            <p class="eyebrow">02 — Alerts</p>
+            <p class="eyebrow">03 — Alerts</p>
             <h2 id="alerts-title">Alert feed</h2>
           </div>
           <div class="segmented" role="group" aria-label="Filter alerts">
@@ -219,7 +341,7 @@
     <section class="panel activity-panel" id="activity" aria-labelledby="activity-title">
       <header class="panel-head">
         <div>
-          <p class="eyebrow">03 — Activity</p>
+          <p class="eyebrow">04 — Activity</p>
           <h2 id="activity-title">Recent recordings</h2>
         </div>
         <span class="panel-chip panel-chip-quiet">Newest first</span>
@@ -253,7 +375,7 @@
         <article class="explain-step">
           <span class="step-number">01</span>
           <h3>Listen</h3>
-          <p>Each recording is converted to 16 kHz mono audio and passed through YAMNet, a pretrained AudioSet classifier. It scores 0.96-second windows every 0.48 seconds across 521 sound classes.</p>
+          <p>Each recording is converted to 16 kHz mono audio and passed through YAMNet, a pretrained AudioSet classifier. It scores 0.96-second windows every 0.48 seconds across 521 sound classes. A WiFi ESP8266 node with an LM393 sound sensor, NEO-6M GPS, and buzzer adds threshold-triggered field events over the local network.</p>
         </article>
         <article class="explain-step">
           <span class="step-number">02</span>
@@ -273,7 +395,7 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <strong>Acoustic Sentinel</strong>
-        <span>Deforestation &amp; poaching acoustic detector · Local MVP</span>
+        <span>Deforestation &amp; poaching acoustic + field-sensor detector · Local MVP</span>
       </div>
       <p class="footer-note">Decision support only. Confirm alerts with trained rangers. Demo audio is used for prototype evaluation; see the project README for attribution.</p>
     </div>

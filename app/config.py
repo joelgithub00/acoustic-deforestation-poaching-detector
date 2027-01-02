@@ -259,6 +259,8 @@ class Settings:
     max_duration_s: float = 300.0
     target_sample_rate: int = TARGET_SAMPLE_RATE
     inference_threads: int = 2
+    field_offline_after_s: float = 30.0
+    field_buzzer_max_ms: int = 5000
 
     @property
     def max_upload_bytes(self) -> int:
@@ -285,4 +287,6 @@ class Settings:
             max_duration_s=float(os.getenv("ACOUSTIC_MAX_DURATION_S", "300")),
             target_sample_rate=TARGET_SAMPLE_RATE,
             inference_threads=int(os.getenv("ACOUSTIC_INFERENCE_THREADS", "2")),
+            field_offline_after_s=float(os.getenv("ACOUSTIC_FIELD_OFFLINE_S", "30")),
+            field_buzzer_max_ms=int(os.getenv("ACOUSTIC_FIELD_BUZZER_MAX_MS", "5000")),
         )
